@@ -19,6 +19,7 @@ test("member changes serialize, preserve bootstrap authority and invalidate pend
   const results = yield* Effect.all(["suspended", "removed"].map((status) =>
     Effect.result(members.change(actor, { ...owner, revision: 1, status: status as Assignment["status"] }))), { concurrency: 2 })
   expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
+  expect((yield* registry.audits(0, 1))[0]?.action).toBe("member.declined")
   expect(yield* registry.member("77")).toBeUndefined()
   yield* rejects(registry.admin("77", { op: "enroll", mode: "relay" }), "Forbidden")
   yield* members.change(actor, { ...owner, revision: 2 })
@@ -120,3 +121,14 @@ test("the HTTP listener trusts only the configured forwarding chain on both keye
     expect((yield* fx.call(path, { headers: { ...headers, authorization: "Bearer " + keys.relay } })).status).toBe(200)
     expect(fx.logs.some((s) => s.includes("2001:db8"))).toBeFalse()
   }))))
+
+test("readiness detects missing network authorization storage and protected requests fail closed", () =>
+  run(Effect.gen(function* () {
+    const db = yield* records
+    const registry = yield* Registry
+    const bot = yield* approve("managed", secret("130:offline"))
+    const key = yield* issue("virtual", [bot])
+    yield* db.sql`DROP TABLE networks`
+    yield* rejects(registry.ready(), "Unavailable")
+    yield* rejects(registry.authenticate({ token: key.value, key: null }, "getMe"), "Unavailable")
+  })))

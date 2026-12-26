@@ -43,8 +43,8 @@ export const networks = Effect.fn("controller.networks")(function* (
       const rules = yield* networkRules(db.sql, bot?.id ?? null, credential?.id ?? null)
       return {
         text: [`Bot · ${allows(rules.bot, ip) ? "Pass" : "Denied"}`,
-        credential && `Credential · ${allows(rules.credential, ip) ? "Pass" : "Denied"}`,
-        bot && allows(rules.bot, ip) && allows(rules.credential, ip) ? "Network check passed." : "Access blocked.",
+          credential && `Credential · ${allows(rules.credential, ip) ? "Pass" : "Denied"}`,
+          bot && allows(rules.bot, ip) && allows(rules.credential, ip) ? "Network check passed." : "Access blocked.",
         ].filter(Boolean).join("\n"), rows: [[back(self)]],
       }
     }) : test())

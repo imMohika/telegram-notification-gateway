@@ -117,6 +117,14 @@ export const activity = (db: Records, settings: Settings["Service"]) => {
     yield* sql`SELECT id FROM callback_channels LIMIT 1`
     yield* sql`SELECT handle FROM callback_buttons LIMIT 1`
     yield* sql`SELECT state FROM callback_events LIMIT 1`
+    yield* sql`SELECT revision FROM members LIMIT 1`
+    yield* sql`SELECT cidrs FROM networks LIMIT 1`
+    yield* sql`SELECT revision FROM permission_presets LIMIT 1`
+    yield* sql`SELECT active FROM lockdowns LIMIT 1`
+    yield* sql`SELECT units FROM rate_events LIMIT 1`
+    yield* sql`SELECT kind FROM incidents LIMIT 1`
+    yield* sql`SELECT expiresAt FROM diagnostic_codes LIMIT 1`
+    yield* sql`SELECT contextKey FROM diagnostic_results LIMIT 1`
   }, protect)
 
   return { snapshot, history, audits, record, prune, ready }

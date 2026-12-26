@@ -43,6 +43,7 @@ const invalidate = Effect.fnUntraced(function* (sql: SQL, id: string) {
   yield* sql`DELETE FROM telegram_intake_codes WHERE actor = ${id}`
   yield* sql`DELETE FROM callback_codes WHERE json_extract(intent, '$.actor') = ${id}`
   yield* sql`DELETE FROM diagnostic_codes WHERE actor = ${id}`
+  yield* sql`DELETE FROM diagnostic_results WHERE actor = ${id}`
   yield* sql`DELETE FROM subscriptions WHERE actor = ${id}`
 })
 
@@ -62,6 +63,7 @@ export function membership({ sql, bot, audit }: Records, settings: Config) {
     yield* sql`DELETE FROM callback_codes WHERE json_extract(intent,'$.actor') NOT IN ${admins}
       AND json_extract(intent,'$.actor') NOT IN (${owners})`
     yield* sql`DELETE FROM diagnostic_codes WHERE actor NOT IN ${admins} AND actor NOT IN (${owners})`
+    yield* sql`DELETE FROM diagnostic_results WHERE actor NOT IN ${admins} AND actor NOT IN (${owners})`
   }).pipe(sql.withTransaction, protect)
 
   const list = Effect.fn("Members.list")(function* (actor: string) {
@@ -75,7 +77,7 @@ export function membership({ sql, bot, audit }: Records, settings: Config) {
     ]
   }, sql.withTransaction, protect)
 
-  const change = Effect.fn("Members.change")(function* (actor: string, input: Assignment) {
+  const commit = Effect.fn("Members.commit")(function* (actor: string, input: Assignment) {
     yield* requireOwner(sql, settings, actor)
     const row = yield* Schema.decodeUnknownEffect(Change)(input).pipe(Effect.mapError(invalid))
     if (roleFor(settings, row.id) || !settings.admins.size) return yield* forbidden()
@@ -88,7 +90,18 @@ export function membership({ sql, bot, audit }: Records, settings: Config) {
     const updated = { ...row, revision: row.revision + 1, botIds: row.botIds && JSON.stringify(row.botIds) }
     yield* sql`INSERT OR REPLACE INTO members ${sql.insert(updated)}`
     yield* invalidate(sql, row.id)
-    yield* audit(actor, "member." + row.status, row.id, updated)
+    yield* audit(actor, "member." + row.status, row.id, { ...row, revision: updated.revision, outcome: "saved" })
   }, sql.withTransaction, protect)
+  const change = Effect.fn("Members.change")(function* (actor: string, input: Assignment) {
+    const result = yield* commit(actor, input).pipe(Effect.result)
+    if (result._tag === "Success") return
+    // Record a rejected, well-formed change outside the rolled-back transaction.
+    if (Schema.is(MemberId)(actor) && Schema.is(Change)(input)) {
+      yield* audit(actor, "member.declined", input.id, {
+        role: input.role, status: input.status, revision: input.revision, outcome: result.failure.kind,
+      }).pipe(Effect.catch(() => Effect.logWarning("Unable to record declined member change")))
+    }
+    return yield* result.failure
+  })
   return { reconcile, list, change }
 }
