@@ -76,6 +76,10 @@ export const activity = (db: Records) => {
     yield* sql`SELECT id FROM bots LIMIT 1`
     yield* sql`SELECT id FROM credentials LIMIT 1`
     yield* sql`SELECT requestId FROM activity LIMIT 1`
+    yield* sql`SELECT state FROM deliveries LIMIT 1`
+    yield* sql`SELECT messageId FROM message_owners LIMIT 1`
+    yield* sql`SELECT revision FROM subscriptions LIMIT 1`
+    yield* sql`SELECT slot FROM notice_history LIMIT 1`
   }, protect)
 
   return { snapshot, history, audits, record, prune, ready }

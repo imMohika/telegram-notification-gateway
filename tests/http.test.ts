@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test"
-import { Deferred, Effect, Exit, Fiber, FileSystem, Tracer } from "effect"
+import { Deferred, Effect, Exit, Fiber, FileSystem, Redacted, Tracer } from "effect"
 import { SqlClient } from "effect/sql"
 import { handleRequest } from "../src/gateway/http.ts"
-import { GatewayError, Registry, Telegram } from "../src/services/contracts.ts"
+import { GatewayError, Registry, Telegram, methods } from "../src/services/contracts.ts"
 import { UploadDirectory } from "../src/telegram/index.ts"
 import { fixture, fixtureTokens, provision, type Fixture } from "./http.fixture.ts"
+import { actor, issue, target } from "./registry.fixture.ts"
 
 function telemetryDump(fx: Fixture) {
   const traces = fx.spans.map((span) => {
@@ -274,4 +275,35 @@ test("an uncertain media send releases uploaded content without a second attempt
     }).pipe(Effect.provideContext(fx.context))
     expect(files).toEqual([])
     expect(telemetryDump(fx).includes("media-canary")).toBe(false)
+  }))))
+
+test("two credentials sharing a bot cannot edit each other's messages, even when both may edit", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* fixture
+    const { virtual } = yield* provision(fx)
+    const managed = Effect.map(fx.registry.snapshot(), ({ bots }) => bots.find((row) => row.mode === "managed")!)
+    const before = yield* managed
+    yield* fx.registry.admin(actor, {
+      op: "botPolicy", target: target(before), policy: { ...before.policy, methods },
+    })
+    const bot = yield* managed
+    const other = yield* issue("virtual", [bot]).pipe(Effect.provideContext(fx.context))
+    for (const grant of (yield* fx.registry.snapshot()).credentials.filter((row) => row.kind === "virtual")) {
+      yield* fx.registry.admin(actor, {
+        op: "credentialPolicy", target: target(grant), bots: [target(bot)], expiresAt: null,
+        policy: { ...grant.policy, methods },
+      })
+    }
+    const send = "/bot" + virtual + "/sendMessage?chat_id=-10012345&text=first"
+    const edit = (key: string) => fx.call("/bot" + key + "/editMessageText?chat_id=-10012345&message_id=12&text=second")
+    expect((yield* fx.call(send)).status).toBe(200)
+    expect((yield* edit(Redacted.value(other.value))).status).toBe(403)
+    expect(fx.upstream.calls).toBe(4)
+    expect((yield* edit(virtual)).status).toBe(200)
+    expect(fx.upstream.calls).toBe(5)
+    const sql = yield* Effect.service(SqlClient.SqlClient).pipe(Effect.provideContext(fx.context))
+    yield* sql`ALTER TABLE message_owners RENAME TO missing_owners`
+    expect((yield* fx.call("/health/ready")).status).toBe(503)
+    expect((yield* edit(virtual)).status).toBe(503)
+    expect(fx.upstream.calls).toBe(5)
   }))))

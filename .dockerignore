@@ -4,4 +4,4 @@
 !bun.lock
 !tsconfig.json
 !src/**/*.ts
-src/cli/
+src/cli/**
