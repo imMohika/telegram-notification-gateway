@@ -1,6 +1,6 @@
 # Telegram controller UX · v1.3.0 design brief
 
-**Status** — Proposed. This brief expands the [agent handoff](./HANDOFF.md). The [current controller guide](./deploy/controller.md) describes the shipped experience.
+**Status** — See the [screen specification and acceptance checks](./deploy/controller-design.md). This brief expands the [agent handoff](./HANDOFF.md). The [current controller guide](./deploy/controller.md) describes the shipped experience.
 
 ## First deliverable
 
