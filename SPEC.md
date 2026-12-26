@@ -117,7 +117,7 @@ An enabled method still needs policy approval. Keep an explicit, tested paramete
 - Check active status, expiry, method, destination and rate limits before dispatch. Recheck the credential and bot after a long upload. An in-flight request already sent to Telegram cannot be recalled.
 - Intersect the gateway's supported methods with the bot and credential grants. A credential can inherit bot restrictions or narrow them. Removing the last permitted destination from a restricted policy blocks every send.
 - Use explicit destination modes. `allowlist` starts empty and denies every destination until configured. `any` requires a deliberate admin action. A credential's `inherit` uses its bot's policy. Show effective access before activation.
-- Enforce independent limits per bot and per credential, plus a per-chat send limit. Use one atomic reservation across the applicable counters. A media group consumes one send unit per item. Count `getMe` against request limits only. Do not charge denied requests to a credential's send quota.
+- Enforce independent limits per bot and per credential, plus a per-chat send limit. Use one atomic reservation across the applicable counters. A media group consumes one unit per item in every applicable window. Count `getMe` against request limits only. Do not charge denied requests to a credential's send quota.
 - Return a local 429 with the number of whole seconds the caller must wait, rounded up. If an album alone exceeds the entire quota, return 403. Waiting cannot make that request admissible. Telegram can also apply [its own limits](https://core.telegram.org/bots/faq#how-do-i-avoid-hitting-limits). A local limit never guarantees Telegram acceptance.
 
 #### Responses and failures
@@ -139,7 +139,7 @@ Local failures use a Telegram-compatible JSON envelope. For example, if the next
 | --- | --- |
 | 400 | Malformed request, duplicate values, ambiguous credentials or invalid fields |
 | 401 | Missing, unapproved, mismatched, disabled, revoked or expired credentials. Use one generic description. |
-| 403 | Authenticated caller lacks method or destination permission |
+| 403 | Method or destination denied, or an album exceeds a whole quota |
 | 404 / 405 | Invalid route or unsupported HTTP verb |
 | 413 / 415 | Size limit exceeded or unsupported content type |
 | 429 | Local limit exceeded |
@@ -222,7 +222,7 @@ Use versioned migrations, foreign keys, parameterized queries and SQLite WAL mod
 | Exchanges | Purpose, one-time code fingerprint, pending candidate or grant, actor, expiry and consumption state. |
 | Request activity | Request ID, UTC time, internal bot and credential IDs when known, method, outcome, status, duration and sanitized error category. |
 | Audit history | Numeric admin ID, action, target IDs, timestamp and nonsecret policy changes. No reversible secrets or raw payloads. |
-| Settings | Operator-adjustable defaults with revision checks. Deployment secrets stay outside SQLite. |
+| Limits | Store per-bot and per-credential limits with their revisioned policies. Deployment secrets and service-wide defaults stay outside SQLite. |
 
 ### Security and privacy
 
@@ -238,7 +238,7 @@ Use versioned migrations, foreign keys, parameterized queries and SQLite WAL mod
 
 Use Docker Compose with the gateway and Caddy. Mount a persistent local data volume. Terminate HTTPS at Caddy. Expose only the proxy publicly. In separate containers, bind Bun to the internal network interface and publish no Bun host port.
 
-[.env.example](./.env.example) lists planned runtime inputs. Require a dedicated controller token, a nonempty comma-separated list of numeric admin IDs, two independent base64-encoded 32-byte keys, the public HTTPS origin, listener settings and a writable database path. Reject invalid configuration before opening the listener. Never echo invalid secret values.
+[.env.example](./.env.example) lists the runtime inputs. Require a dedicated controller token, a nonempty comma-separated list of numeric admin IDs, two independent base64-encoded 32-byte keys, the public HTTPS origin, listener settings and a writable database path. Reject invalid configuration before opening the listener. Never echo invalid secret values.
 
 Run migrations before accepting requests. Provide process liveness and storage readiness at `/health/live` and `/health/ready` on the internal network. Report polling failures separately. A transient controller outage must leave existing gateway permissions in force. Stop accepting work on shutdown, stop polling, drain bounded in-flight requests and release scoped resources.
 
@@ -251,7 +251,7 @@ Run migrations before accepting requests. Provide process liveness and storage r
 | Upload capacity | 4 concurrent uploads, 40 parts per request |
 | Exchange admission | 60 attempts per minute across the process |
 | Upstream deadline | 15 seconds for text and identity, 90 seconds for media |
-| Local limits | 120 requests per minute per bot, 30 per credential, 20 send units per minute per chat |
+| Local limits | 120 units per minute per bot, 30 per credential, 20 send units per minute per bot and chat |
 | Activity / audit retention | 30 days / 90 days |
 
 Log anonymous failures using sanitized metadata only. Persist authenticated request activity in SQLite. Use process-local rolling windows for v1. Reset counters on restart and document that limitation. Expiry, revocation, permissions and audit records must persist. Bound the number of simultaneous uploads and prune expired exchanges, abandoned temporary files and old activity.

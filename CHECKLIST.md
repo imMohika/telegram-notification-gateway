@@ -1,6 +1,6 @@
 # Implementation checklist
 
-[The specification](./SPEC.md) defines the release contract. Work through the phases in order. Check an item once the described behavior and its test pass. Use synthetic secrets and a local Telegram double for automated checks. Keep live delivery separate from the default test suite.
+[The specification](./SPEC.md) defines the release contract. All local gates passed. The live pilot and the review of its results remain open. Automated tests use synthetic credentials and a local Telegram double.
 
 ## 0. Repository scaffold
 
@@ -12,79 +12,83 @@
 
 ## 1. Runtime, storage and secrets
 
-- [ ] Build the shared Effect runtime. Validate all [.env.example](./.env.example) settings. Prove that invalid, identical or missing keys prevent startup without revealing input.
-- [ ] Configure structured logging and tracing before initializing integrations. Verify that intentionally failing configuration and SQL operations emit sanitized metadata only.
-- [ ] Add ordered migrations for the [data model](./SPEC.md#data-model). Enable SQLite WAL and foreign keys. Test a new database, a second startup and an upgrade from a fixture.
-- [ ] Implement domain records and repositories. Enforce unique fingerprints, bot registration modes, binding cardinality and revision checks in transactions.
-- [ ] Implement token generation, HMAC lookup and authenticated managed-token storage. Test distinct purposes, unique nonces, wrong keys, swapped rows and altered ciphertext.
-- [ ] Confirm database snapshots contain no plaintext bot token, relay key, virtual token or claim code. Test rollback when an audit write fails.
-- [ ] Add an injectable clock, isolated temporary databases and a Telegram double that records sanitized call counts, parameters and outcomes.
+- [x] Build the shared Effect runtime. Validate all [.env.example](./.env.example) settings. Prove that invalid, identical or missing keys prevent startup without revealing input.
+- [x] Configure structured logging and tracing before initializing integrations. Verify that intentionally failing configuration and SQL operations emit sanitized metadata only.
+- [x] Add ordered migrations for the [data model](./SPEC.md#data-model). Enable SQLite WAL and foreign keys. Test a new database, a second startup and an upgrade from a fixture.
+- [x] Implement domain records and repositories. Enforce unique fingerprints, bot registration modes, binding cardinality and revision checks in transactions.
+- [x] Implement token generation, HMAC lookup and authenticated managed-token storage. Test distinct purposes, unique nonces, wrong keys, swapped rows and altered ciphertext.
+- [x] Confirm database snapshots contain no plaintext bot token, relay key, virtual token or claim code. Test rollback when an audit write fails.
+- [x] Add an injectable clock, isolated temporary databases and a Telegram double that records sanitized call counts, parameters and outcomes.
 
 ## 2. Authentication and policy
 
-- [ ] Register verified bot candidates in tests. Require approval for the exact relay fingerprint. Reject controller registration and duplicate active Telegram identities.
-- [ ] Implement token-only relay. Reject unknown, replaced and suspended tokens without contacting Telegram.
-- [ ] Implement keyed relay with a path key or bearer header. Reject no key, the wrong binding, duplicate keys, conflicting sources and a key supplied in token-only mode.
-- [ ] Bind a relay key to two approved registrations. Confirm the same key cannot reach a third. Confirm a replacement relay token requires new approval and explicit rebinding.
-- [ ] Issue Telegram-shaped virtual tokens for managed bots. Reject raw managed credentials, wrong-mode keys and revoked virtual tokens. Keep unrelated callers working.
-- [ ] Intersect method and destination grants. Test inheritance, an empty allowlist, an explicit any-chat choice and subsequent narrowing of bot permissions.
-- [ ] Check expiry at the exact boundary with the test clock. Verify disable, re-enable, permanent revocation and concurrent rotation across restarts.
-- [ ] Implement atomic bot, credential and chat limits. Test concurrent requests, album costs, window rollover, local 429 responses and the documented restart behavior.
+- [x] Register verified bot candidates in tests. Require approval for the exact relay fingerprint. Reject controller registration and duplicate active Telegram identities.
+- [x] Implement token-only relay. Reject unknown, replaced and suspended tokens without contacting Telegram.
+- [x] Implement keyed relay with a path key or bearer header. Reject no key, the wrong binding, duplicate keys, conflicting sources and a key supplied in token-only mode.
+- [x] Bind a relay key to two approved registrations. Confirm the same key cannot reach a third. Confirm a replacement relay token requires new approval and explicit rebinding.
+- [x] Issue Telegram-shaped virtual tokens for managed bots. Reject raw managed credentials, wrong-mode keys and revoked virtual tokens. Keep unrelated callers working.
+- [x] Intersect method and destination grants. Test inheritance, an empty allowlist, an explicit any-chat choice and subsequent narrowing of bot permissions.
+- [x] Check expiry at the exact boundary with the test clock. Verify disable, re-enable, permanent revocation and concurrent rotation across restarts.
+- [x] Implement atomic bot, credential and chat limits. Test concurrent requests, album costs, window rollover, local 429 responses and the documented restart behavior.
 
 ## 3. Text gateway and Telegram compatibility
 
-- [ ] Wire BunHttpServer and HttpRouter to the [client paths](./SPEC.md#client-contract). Test GET, POST, case-insensitive methods, malformed paths and unsupported verbs.
-- [ ] Decode query strings, JSON and URL-encoded forms before dispatch. Test duplicate JSON keys, repeated parameters, query/body collisions, invalid structured values and excessive sizes.
-- [ ] Authenticate `getMe` for SDK startup. Add `sendMessage` with approved destinations, formatting and silent delivery. Preserve Unicode text and exact signed chat IDs.
-- [ ] Reject forbidden usernames, inline targets, cross-chat replies, paid sends, alternate sender options and unlisted methods. Assert zero upstream calls for every refusal.
-- [ ] Support opt-in chat-based `editMessageText`. Deny it by default. Test missing message IDs and unauthorized chats.
-- [ ] Build outbound requests using only the fixed Telegram origin and authorized parameters. Test redirect rejection and removal of client authorization, cookie, host and proxy headers.
-- [ ] Preserve Telegram success responses, errors and flood limits. Check every [local failure mapping](./SPEC.md#responses-and-failures), response headers and generated request IDs.
-- [ ] Simulate a dropped response after upstream acceptance. Assert one attempt, no resend and an unknown delivery outcome.
+- [x] Wire BunHttpServer and HttpRouter to the [client paths](./SPEC.md#client-contract). Test GET, POST, case-insensitive methods, malformed paths and unsupported verbs.
+- [x] Decode query strings, JSON and URL-encoded forms before dispatch. Test duplicate JSON keys, repeated parameters, query/body collisions, invalid structured values and excessive sizes.
+- [x] Authenticate `getMe` for SDK startup. Add `sendMessage` with approved destinations, formatting and silent delivery. Preserve Unicode text and exact signed chat IDs.
+- [x] Reject forbidden usernames, inline targets, cross-chat replies, paid sends, alternate sender options and unlisted methods. Assert zero upstream calls for every refusal.
+- [x] Support opt-in chat-based `editMessageText`. Deny it by default. Test missing message IDs and unauthorized chats.
+- [x] Build outbound requests using only the fixed Telegram origin and authorized parameters. Test redirect rejection and removal of client authorization, cookie, host and proxy headers.
+- [x] Preserve Telegram success responses, errors and flood limits. Check every [local failure mapping](./SPEC.md#responses-and-failures), response headers and generated request IDs.
+- [x] Simulate a dropped response after upstream acceptance. Assert one attempt, no resend and an unknown delivery outcome.
 
 ## 4. Telegram administration and enrollment
 
-- [ ] Run one dedicated grammY controller through long polling. Bridge callbacks into the shared Effect runtime. Test startup, interruption and restart without duplicate pollers.
-- [ ] Authorize every command, text step and callback by numeric user ID and private chat. Test unauthorized users, group chats, stale buttons and replayed confirmations.
-- [ ] Build [Home and the management views](./SPEC.md#controller-experience) with inline menus, pagination, Back, Cancel and destructive-action confirmation.
-- [ ] Implement the [single-use exchange](./SPEC.md#secret-enrollment-and-issuance). Authenticate a code before `getMe`. Test wrong purpose, expiry, denied registrations, concurrent redemption and loss of the one-time response.
-- [ ] Validate the full token before building the enrollment URL. Test malformed IDs, whitespace, encoded separators and query delimiters. Confirm zero Telegram calls.
-- [ ] Race a pending claim against revocation, suspension, policy changes, token replacement and another rotation. Confirm each stale claim fails atomically.
-- [ ] Present verified bot identities for approval. Keep pending registrations inactive. Verify token replacement behaves differently for relay and managed registrations.
-- [ ] Implement issue, inspect, rotate, disable, re-enable and revoke actions. Verify durable credentials never enter chat text, callback data or audit events.
-- [ ] Add effective permissions, expiry and rate editing. Show the impact of widening access. Confirm a change affects the next authorization decision.
-- [ ] Add activity, counts, last use and audit history. Show an unknown delivery distinctly from a Telegram rejection. Verify pagination and persistence.
+- [x] Run one dedicated grammY controller through long polling. Bridge callbacks into the shared Effect runtime. Test startup, interruption and restart without duplicate pollers.
+- [x] Authorize every command, text step and callback by numeric user ID and private chat. Test unauthorized users, group chats, stale buttons and replayed confirmations.
+- [x] Build [Home and the management views](./SPEC.md#controller-experience) with inline menus, pagination, Back, Cancel and destructive-action confirmation.
+- [x] Implement the [single-use exchange](./SPEC.md#secret-enrollment-and-issuance). Authenticate a code before `getMe`. Test wrong purpose, expiry, denied registrations, concurrent redemption and loss of the one-time response.
+- [x] Validate the full token before building the enrollment URL. Test malformed IDs, whitespace, encoded separators and query delimiters. Confirm zero Telegram calls.
+- [x] Race a pending claim against revocation, suspension, policy changes, token replacement and another rotation. Confirm each stale claim fails atomically.
+- [x] Present verified bot identities for approval. Keep pending registrations inactive. Verify token replacement behaves differently for relay and managed registrations.
+- [x] Implement issue, inspect, rotate, disable, re-enable and revoke actions. Verify durable credentials never enter chat text, callback data or audit events.
+- [x] Add effective permissions, expiry and rate editing. Show the impact of widening access. Confirm a change affects the next authorization decision.
+- [x] Add activity, counts, last use and audit history. Show an unknown delivery distinctly from a Telegram rejection. Verify pagination and persistence.
 
 ## 5. Media and resource limits
 
-- [ ] Implement `sendPhoto`, `sendDocument` and `sendMediaGroup`. Test Telegram file IDs, HTTPS URLs, multipart files, captions and mixed album references.
-- [ ] Validate all fields and attachments before dispatch. Reject duplicate part names, missing references, unused uploads and a forbidden `chat_id` after a file part.
-- [ ] Enforce total byte, part and concurrency limits even without a declared body length. Confirm only Telegram fetches media URLs.
-- [ ] Recheck permissions after slow uploads. Revoke a credential mid-upload and verify no dispatch.
-- [ ] Test cleanup on success, malformed input, refusal, cancellation, timeout and process restart. Verify private temporary storage returns to baseline.
+- [x] Implement `sendPhoto`, `sendDocument` and `sendMediaGroup`. Test Telegram file IDs, HTTPS URLs, multipart files, captions and mixed album references.
+- [x] Validate all fields and attachments before dispatch. Reject duplicate part names, missing references, unused uploads and a forbidden `chat_id` after a file part.
+- [x] Enforce total byte, part and concurrency limits even without a declared body length. Confirm only Telegram fetches media URLs.
+- [x] Recheck permissions after slow uploads. Revoke a credential mid-upload and verify no dispatch.
+- [x] Test cleanup on success, malformed input, refusal, cancellation, timeout and process restart. Verify private temporary storage returns to baseline.
 
 ## 6. Deployment, resilience and privacy
 
-- [ ] Add a Bun container, Docker Compose service, persistent SQLite volume and Caddy HTTPS configuration. Keep the app port and health endpoints private.
-- [ ] Add liveness, readiness, bounded shutdown and cleanup schedules. Confirm polling disruption does not weaken permissions or interrupt authorized sends.
-- [ ] Verify activity retention, exchange expiry and cleanup of abandoned files without removing active requests or durable audit data early.
-- [ ] Run a canary-secret scan over application logs, controller exceptions, traces, Caddy error and access logs, test output and backup contents. Exercise successes and failures.
-- [ ] Restore a consistent database snapshot and keys into an isolated deployment. Test service restart, migration failure, key replacement and denial when storage is unavailable.
-- [ ] Document setup, controller bootstrap, enrollment, both SDK configurations, key rotation, backup, restore, shutdown and incident response.
+- [x] Add a Bun container, Docker Compose service, persistent SQLite volume and Caddy HTTPS configuration. Keep the app port and health endpoints private.
+- [x] Add liveness, readiness, bounded shutdown and cleanup schedules. Confirm polling disruption does not weaken permissions or interrupt authorized sends.
+- [x] Verify activity retention, exchange expiry and cleanup of abandoned files without removing active requests or durable audit data early.
+- [x] Run a canary-secret scan over application logs, controller exceptions, traces, Caddy error and access logs, test output and backup contents. Exercise successes and failures.
+- [x] Restore a consistent database snapshot and keys into an isolated deployment. Test service restart, migration failure, key replacement and denial when storage is unavailable.
+- [x] Document setup, controller bootstrap, enrollment, both SDK configurations, key rotation, backup, restore, shutdown and incident response.
 
 ## 7. Release gates
 
-Run each SDK case against the same local Telegram double. For every mode exercise `getMe`, `sendMessage`, a multipart document, a Telegram 429 and a denial. Confirm the correct token reaches the double without recording it in the test report.
+Each SDK used a local Telegram double for `getMe`, `sendMessage`, a multipart document, a Telegram 429 and a local denial. The double checked the outgoing bot token without printing it.
+
+- A clean checkout passed `bun install --frozen-lockfile` and `bun run check` with Bun 1.4.3. This covers strict TypeScript and 65 tests, including the grammY 1.48.1 cases.
+- [The Python suite](./README.md#run-the-tests) passed `bun run test:python` with python-telegram-bot 22.8. Both SDKs used all four configurations below.
+- An isolated Docker rehearsal covered Caddy TLS, private health endpoints, secret handling in proxy failures and a SQLite snapshot and restore. The [operator guide](./deploy/README.md) gives the commands.
 
 | Client mode | grammY | python-telegram-bot |
 | --- | --- | --- |
-| Token-only relay | Pending | Pending |
-| Keyed relay with path prefix | Pending | Pending |
-| Keyed relay with bearer header using a client transport hook | Pending | Pending |
-| Managed virtual token | Pending | Pending |
+| Token-only relay | Passed | Passed |
+| Keyed relay with path prefix | Passed | Passed |
+| Keyed relay with bearer header using a client transport hook | Passed | Passed |
+| Managed virtual token | Passed | Passed |
 
-- [ ] Pass the SDK matrix. Document any client-specific URL or header configuration.
-- [ ] Demonstrate all [release criteria](./SPEC.md#release-criteria) on a fresh checkout with a frozen lockfile. Confirm default tests require no live credentials.
-- [ ] Rehearse approval, a restricted send, denial, rotation, revocation and recovery through the controller against an isolated deployment.
+- [x] Pass the SDK matrix. Document any client-specific URL or header configuration.
+- [x] Demonstrate all [release criteria](./SPEC.md#release-criteria) on a fresh checkout with a frozen lockfile. Confirm default tests require no live credentials.
+- [x] Rehearse approval, a restricted send, denial, rotation, revocation and recovery through the controller against an isolated deployment.
 - [ ] Run a separate authorized live pilot with disposable bots and a private test chat. Verify returned message IDs and actual delivery. Record outcomes without retaining credentials.
-- [ ] Review the proposed operational defaults with pilot results. Record any intentional compatibility limits before release.
+- [ ] Review the operational defaults with pilot results. Record any intentional compatibility limits before release.
