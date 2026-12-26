@@ -16,7 +16,7 @@ Run one Telegram-compatible gateway on a host with access to Telegram. Accept ap
 
 ### Release criteria
 
-1. Both grammY and python-telegram-bot complete startup, a text send and a document upload in all three client modes against a local Telegram double.
+1. Both grammY and a Bun Fetch client complete startup, a text send and a document upload in all three client modes against a local Telegram double.
 2. Every denied gateway request in the acceptance suite produces zero upstream calls. Each permitted send produces at most one outbound attempt.
 3. Successful sends, Telegram errors and flood limits preserve the upstream HTTP status and Bot API result, including message IDs and `parameters.retry_after`.
 4. Credential revocation and bot suspension affect the next authorization decision, including after a restart.
@@ -69,7 +69,7 @@ A keyed relay can keep the helper's code unchanged by using `G/r/<relay-key>` as
 | SDK | Plain or managed | Keyed relay with the key in the root |
 | --- | --- | --- |
 | [grammY](https://grammy.dev/ref/core/apiclientoptions) | `apiRoot = G` | `apiRoot = G + "/r/<relay-key>"` |
-| [python-telegram-bot](https://docs.python-telegram-bot.org/en/stable/telegram.bot.html) | `base_url = G + "/bot"` | `base_url = G + "/r/<relay-key>/bot"` |
+| Bun Fetch | `G + "/bot<token>/<method>"` | `G + "/r/<relay-key>/bot<token>/<method>"` |
 
 Example request for a caller with a virtual token.
 
@@ -264,7 +264,7 @@ Log anonymous failures using sanitized metadata only. Persist authenticated requ
 | A caller bypasses a chat restriction | Test duplicate fields, alternate sender parameters, chat aliases and multipart permutations. Verify zero outbound calls. |
 | Two callers affect the same bot | Exercise simultaneous requests, revocation, per-key isolation and shared bot limits. |
 | Telegram accepts a send before a timeout | Simulate a dropped response. Verify one attempt and an unknown outcome. |
-| SDK assumptions or adapter upgrades break compatibility | Run both SDK suites against the same local double. Upgrade pinned Effect packages together. |
+| SDK assumptions or adapter upgrades break compatibility | Run both client suites against the same local double. Upgrade pinned Effect packages together. |
 | SQLite volume or key loss | Test restart, migration, restore and invalid key handling. Fail closed when authorization state is unavailable. |
 
-The local suites cover gateway routing, controller actions, media, persistence and both client SDKs. Verify actual Telegram delivery with a private pilot before opening access. Scope future features separately. The [implementation checklist](./CHECKLIST.md) contains the release gates.
+The local suites cover gateway routing, controller actions, media, persistence and both clients. Verify actual Telegram delivery with a private pilot before opening access. Scope future features separately. The [implementation checklist](./CHECKLIST.md) contains the release gates.

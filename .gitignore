@@ -2,8 +2,6 @@ node_modules/
 dist/
 coverage/
 .cache/
-.venv/
-__pycache__/
 *.tsbuildinfo
 .env
 .env.*

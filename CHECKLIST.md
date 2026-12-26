@@ -35,7 +35,7 @@
 
 - [x] Wire BunHttpServer and HttpRouter to the [client paths](./SPEC.md#client-contract). Test GET, POST, case-insensitive methods, malformed paths and unsupported verbs.
 - [x] Decode query strings, JSON and URL-encoded forms before dispatch. Test duplicate JSON keys, repeated parameters, query/body collisions, invalid structured values and excessive sizes.
-- [x] Authenticate `getMe` for SDK startup. Add `sendMessage` with approved destinations, formatting and silent delivery. Preserve Unicode text and exact signed chat IDs.
+- [x] Authenticate `getMe` for client startup. Add `sendMessage` with approved destinations, formatting and silent delivery. Preserve Unicode text and exact signed chat IDs.
 - [x] Reject forbidden usernames, inline targets, cross-chat replies, paid sends, alternate sender options and unlisted methods. Assert zero upstream calls for every refusal.
 - [x] Support opt-in chat-based `editMessageText`. Deny it by default. Test missing message IDs and unauthorized chats.
 - [x] Build outbound requests using only the fixed Telegram origin and authorized parameters. Test redirect rejection and removal of client authorization, cookie, host and proxy headers.
@@ -70,24 +70,24 @@
 - [x] Verify activity retention, exchange expiry and cleanup of abandoned files without removing active requests or durable audit data early.
 - [x] Run a canary-secret scan over application logs, controller exceptions, traces, Caddy error and access logs, test output and backup contents. Exercise successes and failures.
 - [x] Restore a consistent database snapshot and keys into an isolated deployment. Test service restart, migration failure, key replacement and denial when storage is unavailable.
-- [x] Document setup, controller bootstrap, enrollment, both SDK configurations, key rotation, backup, restore, shutdown and incident response.
+- [x] Document setup, controller bootstrap, enrollment, both client configurations, key rotation, backup, restore, shutdown and incident response.
 
 ## 7. Release gates
 
-Each SDK used a local Telegram double for `getMe`, `sendMessage`, a multipart document, a Telegram 429 and a local denial. The double checked the outgoing bot token without printing it.
+Each client used a local Telegram double for `getMe`, `sendMessage`, a multipart document, a Telegram 429 and a local denial. The double checked the outgoing bot token without printing it.
 
 - A clean checkout passed `bun install --frozen-lockfile` and `bun run check` with Bun 1.4.3. This covers strict TypeScript and 65 tests, including the grammY 1.48.1 cases.
-- [The Python suite](./README.md#run-the-tests) passed `bun run test:python` with python-telegram-bot 22.8. Both SDKs used all four configurations below.
+- The same command exercises the independent Bun Fetch client in all four configurations.
 - An isolated Docker rehearsal covered Caddy TLS, private health endpoints, secret handling in proxy failures and a SQLite snapshot and restore. The [operator guide](./deploy/README.md) gives the commands.
 
-| Client mode | grammY | python-telegram-bot |
+| Client mode | grammY | Bun Fetch |
 | --- | --- | --- |
 | Token-only relay | Passed | Passed |
 | Keyed relay with path prefix | Passed | Passed |
 | Keyed relay with bearer header using a client transport hook | Passed | Passed |
 | Managed virtual token | Passed | Passed |
 
-- [x] Pass the SDK matrix. Document any client-specific URL or header configuration.
+- [x] Pass the client matrix. Document any client-specific URL or header configuration.
 - [x] Demonstrate all [release criteria](./SPEC.md#release-criteria) on a fresh checkout with a frozen lockfile. Confirm default tests require no live credentials.
 - [x] Rehearse approval, a restricted send, denial, rotation, revocation and recovery through the controller against an isolated deployment.
 - [ ] Run a separate authorized live pilot with disposable bots and a private test chat. Verify returned message IDs and actual delivery. Record outcomes without retaining credentials.

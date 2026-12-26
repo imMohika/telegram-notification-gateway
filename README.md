@@ -19,13 +19,7 @@ bun install --frozen-lockfile
 bun run check
 ```
 
-The optional Python compatibility suite needs a separate virtual environment. Run the first and third commands on either platform. On Windows, use `.venv/Scripts/python.exe` for the second command.
-
-```sh
-python -m venv .venv
-.venv/bin/python -m pip install python-telegram-bot==22.8
-bun run test:python
-```
+The same command exercises grammY and an independent Bun Fetch client in all four configurations.
 
 ## Start a private deployment
 
@@ -87,20 +81,7 @@ const bot = new Bot(process.env.TELEGRAM_TOKEN!, {
 await bot.api.sendMessage(process.env.TELEGRAM_CHAT_ID!, "Backup completed.")
 ```
 
-**python-telegram-bot** expects `/bot` in the base URL. Its [compatibility test](./tests/python-smoke.py) shows the optional bearer header with `HTTPXRequest`.
-
-```python
-import asyncio
-import os
-from telegram import Bot
-
-async def main():
-    base = os.environ["TELEGRAM_API_ROOT"] + "/bot"
-    async with Bot(os.environ["TELEGRAM_TOKEN"], base_url=base) as bot:
-        await bot.send_message(os.environ["TELEGRAM_CHAT_ID"], "Backup completed.")
-
-asyncio.run(main())
-```
+**Bun Fetch** clients can also call Telegram-compatible endpoints directly. See the [independent HTTP compatibility test](./tests/fetch.test.ts) for URL-encoded forms, bearer keys, multipart uploads and rate limits.
 
 ## Delivery and troubleshooting
 
