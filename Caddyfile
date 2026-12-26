@@ -1,0 +1,57 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+
+	# Paths may contain two credentials. Caddy's error logs can include the
+	# original URI even when access logs are off.
+	log default {
+		output discard
+	}
+
+	servers {
+		max_header_size 32KiB
+		timeouts {
+			read_header 10s
+			read_body 90s
+			write 210s
+			idle 90s
+		}
+	}
+}
+
+{$PUBLIC_ORIGIN} {
+	header {
+		Cache-Control "no-store"
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	@public path_regexp public ^/((r/[A-Za-z0-9_-]+/)?bot[A-Za-z0-9_:-]+/[A-Za-z0-9_]+|exchange/(bots|credentials))$
+	handle @public {
+		request_body {
+			max_size 64MiB
+		}
+		reverse_proxy gateway:3000 {
+			lb_retries 0
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 100s
+				# Even GET can send a message. Do not replay it after a stale connection.
+				keepalive off
+			}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+
+	handle_errors {
+		header {
+			Content-Type "application/json"
+			Cache-Control "no-store"
+			X-Request-Id "{http.request.uuid}"
+		}
+		respond `{"ok":false,"error_code":{err.status_code},"description":"Gateway request failed"}` {err.status_code}
+	}
+}
