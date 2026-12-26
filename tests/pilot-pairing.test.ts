@@ -42,8 +42,11 @@ class BotDouble {
         if (method === "getChat") return answer({ id: -88, type: "supergroup", ...(this.publicGroup && { username: "public" }) })
         if (method === "getChatMember") return answer({ status: this.missingBot ? "left" : "member", user })
         if (method === "getUpdates" && this.calls.filter((m) => m === "getUpdates").length === 1) {
-          const from = { id: 7, is_bot: false }
-          const direct = { chat: { id: 7, type: "private" }, text: this.commands[0], from }
+          const from = { id: 7, first_name: "Owner", is_bot: false }
+          const direct = {
+            message_id: 42, date: 1234, chat: { id: 7, type: "private", first_name: "Owner" },
+            text: this.commands[0], from, entities: [{ type: "bot_command", offset: 0, length: 6 }],
+          }
           const group = { chat: { id: -88, type: "supergroup" }, text: this.commands[1], from }
           return answer([
             { update_id: 1, message: { ...direct, forward_origin: {} } },
@@ -59,12 +62,13 @@ class BotDouble {
       }, { preconnect: fetch.preconnect },
     ))),
   )
+  readonly notify = (line: string) => Effect.sync(() => {
+    expect(line).not.toContain("canary")
+    const command = /\/(?:start|pilot@pilot101_bot) [0-9a-f]{24}$/.exec(line)?.[0]
+    if (command) this.commands.push(command)
+  })
   pair() {
-    const notify = (line: string) => Effect.sync(() => {
-      expect(line).not.toContain("canary")
-      const command = /\/(?:start|pilot@pilot101_bot) [0-9a-f]{24}$/.exec(line)?.[0]
-      if (command) this.commands.push(command)
-    })
+    const notify = this.notify
     return Effect.gen(function* () {
       return yield* (yield* Pairing).pair(yield* parseTokens(card), notify)
     }).pipe(Effect.provide(this.layer))
@@ -73,7 +77,10 @@ class BotDouble {
 
 test("only matching private and group commands from the same account pair the three bots", async () => {
   const bots = new BotDouble()
-  expect(await Effect.runPromise(bots.pair())).toEqual({ userId: "7", chatId: "-88" })
+  const paired = await Effect.runPromise(bots.pair())
+  expect(paired).toMatchObject({ userId: "7", chatId: "-88" })
+  expect(Redacted.value(paired.start).update_id).toBe(3)
+  expect(JSON.stringify(paired)).not.toContain("Owner")
   expect(bots.commands).toHaveLength(2)
   expect(bots.calls.filter((m) => m === "getChatMember")).toHaveLength(3)
   expect(bots.calls.at(-1)).toBe("getUpdates")
@@ -95,4 +102,15 @@ test("pairing rejects public groups and absent bots", async () => {
     bots[field] = true
     expect((await Effect.runPromise(Effect.flip(bots.pair()))).kind).toBe("Group")
   }
+})
+
+test("the controller-only check uses just the private update and never touches group membership or webhooks", async () => {
+  const bots = new BotDouble()
+  const owner = await Effect.runPromise(Effect.gen(function* () {
+    return yield* (yield* Pairing).menu(Redacted.make(card.controller), bots.notify)
+  }).pipe(Effect.provide(bots.layer)))
+  expect(owner.userId).toBe("7")
+  expect(Redacted.value(owner.start).update_id).toBe(3)
+  expect(bots.commands).toHaveLength(1)
+  expect(bots.calls).toEqual(["getMe", "getWebhookInfo", "getUpdates", "getUpdates"])
 })

@@ -202,7 +202,7 @@ class ControllerFailure extends Schema.TaggedError<ControllerFailure>()("Control
 // The Node build of grammY declares the abort-controller polyfill type, but
 // accepts a native signal at runtime and only uses its standard abort event.
 type GrammySignal = NonNullable<Parameters<Bot["api"]["getMe"]>[0]>
-const grammySignal = (signal: AbortSignal) => signal as unknown as GrammySignal
+export const grammySignal = (signal: AbortSignal) => signal as unknown as GrammySignal
 const validDelay = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 })))
 
 function call<A>(request: (signal: GrammySignal) => Promise<A>) {
@@ -256,11 +256,14 @@ export const pollController = Effect.fn("controller.poll")(function* (bot: Bot) 
   }
 })
 
-export const ControllerLive = Layer.effectDiscard(Effect.gen(function* () {
+export const makeController = Effect.gen(function* () {
   const settings = yield* Settings
   const controller = new Bot(Redacted.value(settings.controllerToken), {
     client: { timeoutSeconds: 35, sensitiveLogs: false, baseFetchConfig: { redirect: "error" } },
   })
-  const bot = yield* wireController(controller)
-  yield* pollController(bot).pipe(Effect.forkScoped)
+  return yield* wireController(controller)
+})
+
+export const ControllerLive = Layer.effectDiscard(Effect.gen(function* () {
+  yield* pollController(yield* makeController).pipe(Effect.forkScoped)
 }))

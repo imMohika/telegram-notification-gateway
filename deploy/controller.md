@@ -1,6 +1,6 @@
 # Private Telegram administration
 
-Open a private chat with the dedicated controller. Send `/start` to see your role and the current gateway state. Use `/cancel` to discard a draft and return home. Only the latest menu works. Buttons and prompts expire after five minutes. Group chats and unknown users receive no inventory or credentials.
+Open a private chat with the dedicated controller. Send `/start` to see your role and the current gateway state. Telegram attaches the inline management keyboard just below that reply. The keyboard works while the controller is running. Use `/cancel` to discard a draft and return home. Only the latest menu works. Buttons and prompts expire after five minutes. Group chats and unknown users receive no inventory or credentials.
 
 ## Assign roles
 

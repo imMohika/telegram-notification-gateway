@@ -3,6 +3,7 @@ import { Effect, Fiber, Layer, Logger, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { Bot } from "grammy"
 import type { ChatShared, ManagedBotCreated } from "grammy/types"
+import { showHome } from "../src/pilot/menu.ts"
 import { pollController, wireController } from "../src/controller/index.ts"
 import {
   GatewayError, Registry, Settings, methods, type Activity, type AdminCommand, type BotRecord,
@@ -765,3 +766,28 @@ test("controller actions govern the next request through the live HTTP and SQLit
     }
     for (const code of codes) expect(telemetry.includes(code)).toBe(false)
   }))))
+
+test("the paired private start opens a working management keyboard without a second command", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    const owner = {
+      userId: admin,
+      start: Redacted.make({
+        update_id: 99,
+        message: {
+          message_id: 10, date: 1, from: { ...user(Number(admin)), is_bot: false }, chat: chat(Number(admin)),
+          text: "/start pairing_code", entities: [{ type: "bot_command", offset: 0, length: 6 }],
+        },
+      } as const),
+    }
+    expect((yield* Effect.flip(showHome(t.bot, { ...owner, userId: "999" }))).kind).toBe("Menu")
+    expect(t.views.length).toBe(0)
+    const navigated = yield* showHome(t.bot, owner)
+    expect(t.calls.filter((name) => name === "sendMessage")).toHaveLength(1)
+    expect(t.buttons()).toContain("Managed bots")
+    yield* t.choose("Settings")
+    expect(t.last().text).toContain("Gateway settings")
+    yield* t.choose("‹ Back")
+    yield* navigated.pipe(Effect.timeout("1 second"))
+    expect(t.buttons()).toContain("Relay allowlist")
+  }).pipe(Effect.scoped)))

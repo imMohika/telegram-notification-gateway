@@ -4,12 +4,13 @@ import { Cause, Console, Effect, Layer, Logger, Option, Redacted } from "effect"
 import { Command, Flag, Prompt } from "effect/cli"
 import { FetchHttpClient } from "effect/http"
 import { version } from "../../package.json"
+import { validToken } from "../security/vault.ts"
 import { SafeTracingLive } from "../security/tracing.ts"
 import { GatewayError } from "../services/contracts.ts"
 import { TelegramLive } from "../telegram/index.ts"
 import { ControlError, requestDown, requestTest } from "./control.ts"
 import { fail, PairingLive, parseTokens, PilotError } from "./pairing.ts"
-import { pilot, preflight } from "./run.ts"
+import { menuPilot, pilot, preflight } from "./run.ts"
 import { ScenarioClientLive, ScenarioError } from "./scenarios.ts"
 import { TunnelsLive, TunnelError } from "./tunnels.ts"
 
@@ -41,11 +42,22 @@ const start = (manual: boolean) => Command.make(manual ? "up" : "run", {
 }, ({ card }) => readTokens(card).pipe(Effect.flatMap((tokens) => pilot(root, tokens, manual)))).pipe(
   Command.withDescription(manual ? "Stay in the foreground for test and down." : "Pair, test and disconnect automatically."),
 )
+const menu = Command.make("menu", {
+  card: Flag.Boolean("card").pipe(Flag.withDescription("Read only the disposable controller token from redirected stdin.")),
+}, Effect.fnUntraced(function* ({ card }) {
+  if (Boolean(process.stdin.isTTY) === card) return yield* fail("Input")
+  const controller = card
+    ? yield* Effect.tryPromise({ try: async () => Redacted.make((await Bun.stdin.text()).trim()), catch: () => fail("Input") })
+    : yield* Prompt.run(Prompt.Hidden({ message: "Disposable, idle controller bot token" }))
+  if (!validToken(Redacted.value(controller))) return yield* fail("Input")
+  yield* menuPilot(root, controller)
+})).pipe(Command.withDescription("Check private controller navigation with one idle bot and no tunnels."))
+
 const command = Command.make("pilot").pipe(
   Command.withDescription("Local Telegram pilot for three disposable bots in a private group."),
   Command.withSubcommands([
     Command.make("preflight", {}, () => preflight(root)).pipe(Command.withDescription("Probe two temporary tunnels without credentials.")),
-    start(false), start(true),
+    start(false), start(true), menu,
     Command.make("test", {}, () => requestTest(root).pipe(Effect.andThen(Console.log("Test requested. Follow the pilot terminal.")))).pipe(
       Command.withDescription("Run the checks in the active foreground session."),
     ),
@@ -66,7 +78,8 @@ const hints: Record<PilotError["kind"], string> = {
   Provision: "Could not configure the isolated gateway.",
   Cleanup: "Could not confirm webhook removal. Check each disposable bot before reuse.",
   Cancelled: "Pilot stopped on request.",
-  Expired: "The 45-minute pilot window expired.",
+  Expired: "The pilot window expired.",
+  Menu: "Telegram did not confirm the private management keyboard.",
 }
 function message(error: unknown) {
   if (error instanceof PilotError) return hints[error.kind]

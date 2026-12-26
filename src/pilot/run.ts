@@ -2,12 +2,12 @@ import { randomBytes } from "node:crypto"
 import { join } from "node:path"
 import { Cause, Clock, Console, Effect, Exit, FileSystem, Layer, Option, Redacted } from "effect"
 import { HttpServer } from "effect/http"
-import { ControllerLive } from "../controller/index.ts"
 import { PushWorkerLive } from "../inbound/push.ts"
 import { HttpLive, ServicesLive } from "../runtime.ts"
-import { Settings } from "../services/contracts.ts"
+import { Settings, type Secret } from "../services/contracts.ts"
 import { sendNotices } from "../services/notices.ts"
 import { openControl, type PilotControl } from "./control.ts"
+import { startController } from "./menu.ts"
 import { fail, Pairing, type Tokens } from "./pairing.ts"
 import { probe } from "./probe.ts"
 import { provision, type ConnectionStatus, type Sender } from "./provision.ts"
@@ -52,6 +52,28 @@ function report() {
   }
 }
 
+const isolated = (controllerToken: Secret, actor: string, databasePath: string, publicOrigin: string) =>
+  Layer.succeed(Settings, {
+    controllerToken, admins: new Set([actor]), publicOrigin, host: "127.0.0.1", port: 0,
+    databasePath, encryptionKey: key(), hmacKey: key(),
+  })
+
+export const menuPilot = Effect.fn("pilot.menu")(function* (root: string, controller: Secret) {
+  const control = yield* openControl(root)
+  const check = Effect.gen(function* () {
+    const owner = yield* (yield* Pairing).menu(controller, (line) => Console.log(line))
+    const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: "tng-pilot-" })
+    const settings = isolated(controller, owner.userId, join(directory, "gateway.sqlite"), "https://pilot.invalid")
+    yield* Effect.gen(function* () {
+      const navigation = yield* startController(owner)
+      yield* Console.log("Open Settings, then tap Back in the private controller chat.")
+      yield* navigation.pipe(Effect.timeoutOrElse({ duration: "5 minutes", orElse: () => Effect.fail(fail("Expired")) }))
+      yield* Console.log("Private navigation passed. Telegram confirmed Settings and the return to Home.")
+    }).pipe(Effect.scoped, Effect.provide(ServicesLive.pipe(Layer.provideMerge(settings))))
+  })
+  yield* check.pipe(Effect.raceFirst(control.waitForStop.pipe(Effect.andThen(Effect.fail(fail("Cancelled"))))))
+}, Effect.scoped)
+
 const run = Effect.fn("pilot.session")(function* (
   tokens: Tokens, control: PilotControl, session: TunnelSession, log: ReturnType<typeof report>, manual: boolean,
 ) {
@@ -59,12 +81,8 @@ const run = Effect.fn("pilot.session")(function* (
   const pairing = yield* Pairing
   const pair = yield* pairing.pair(tokens, (line) => Console.log(line))
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "tng-pilot-" })
-  const settings = Layer.succeed(Settings, {
-    controllerToken: tokens.controller, admins: new Set([pair.userId]),
-    publicOrigin: session.gatewayOrigin, host: "127.0.0.1", port: 0,
-    databasePath: join(directory, "gateway.sqlite"), encryptionKey: key(), hmacKey: key(),
-  })
-  const live = Layer.mergeAll(HttpLive, PushWorkerLive, ControllerLive).pipe(
+  const settings = isolated(tokens.controller, pair.userId, join(directory, "gateway.sqlite"), session.gatewayOrigin)
+  const live = Layer.mergeAll(HttpLive, PushWorkerLive).pipe(
     Layer.provideMerge(ServicesLive), Layer.provideMerge(settings),
     Layer.merge(pilotReceiverLive(join(directory, "receiver.sqlite"))),
   )
@@ -78,13 +96,14 @@ const run = Effect.fn("pilot.session")(function* (
     yield* probe(session, true)
     yield* Console.log("Configuring group restrictions and callbacks.")
     const credentials = yield* provision(tokens, pair, session.receiverOrigin, log.record)
-    yield* Console.log("Ready. Send /start privately to the controller to inspect its menu. Leave settings unchanged.")
+    yield* startController(pair)
+    yield* Console.log("Ready. Check the private controller menu. Leave settings unchanged.")
     if (manual) {
       yield* control.ready
       yield* Console.log("Run bun run pilot test in a second terminal to begin.")
       yield* control.waitForTest
     }
-    const scenarios = runScenarios({ ...pair, port, ...credentials, progress: log.progress })
+    const scenarios = runScenarios({ userId: pair.userId, chatId: pair.chatId, port, ...credentials, progress: log.progress })
     yield* scenarios.pipe(Effect.onExit((exit) => manual
       ? control.finished(Exit.isSuccess(exit)).pipe(Effect.ignore) : Effect.void))
     yield* log.pass

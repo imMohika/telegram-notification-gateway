@@ -27,6 +27,7 @@ test("down during pairing releases the tunnels and writes a sanitized incomplete
       ),
     })
     const pairing = Layer.succeed(Pairing, {
+      menu: () => Effect.die("unexpected menu"),
       pair: () => Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Effect.never)),
       disconnected: () => Effect.die("unexpected cleanup"),
     })
