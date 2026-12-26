@@ -300,3 +300,11 @@ Log anonymous failures using sanitized metadata only. Persist authenticated requ
 | SQLite volume or key loss | Test restart, migration, restore and invalid key handling. Fail closed when authorization state is unavailable. |
 
 The local suites cover gateway routing, controller actions, media, persistence and both clients. Verify actual Telegram delivery with a private pilot before opening access. The [implementation checklist](./CHECKLIST.md) contains the release gates.
+
+### Trust limitation for proposed inbound callbacks
+
+Version 1.1 does not forward button clicks to consumers. The proposed inbound flow uses ordinary [Telegram callback queries](https://core.telegram.org/bots/api#callbackquery) and requires consumers to trust the gateway to report the user ID and action accurately. This applies to both webhook delivery and long polling.
+
+A gateway signature can authenticate a delivery to the consumer. It cannot prove that Telegram originated the event or that the gateway preserved it. A compromised gateway could change the reported user ID or fabricate a click.
+
+Consumers remain responsible for authorizing actions and rejecting duplicate events. If an operation requires independent proof of user intent, a forwarded callback alone is insufficient. Mini App verification and passkey confirmation are deferred.
