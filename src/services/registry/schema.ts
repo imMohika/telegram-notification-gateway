@@ -17,6 +17,7 @@ const Label = Schema.String.check(
   Schema.isBetweenLength(1, 48),
   Schema.isTrimmed(),
   Schema.isPattern(/^[\p{L}\p{N} ._-]+$/u),
+  Schema.makeFilter((label) => !/(?:rk_|ex_)[A-Za-z0-9_-]{43}/.test(label)),
 )
 const ChatId = Schema.String.check(
   Schema.isPattern(/^-?[1-9]\d*$/),

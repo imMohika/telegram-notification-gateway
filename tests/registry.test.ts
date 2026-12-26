@@ -136,6 +136,9 @@ test("forged grants, invalid policies and stale changes fail without creating an
     } as const
     for (const bad of [
       { ...grant, kind: "relay" }, { ...grant, label: "   " },
+      { ...grant, label: "rk_" + "a".repeat(43) },
+      { ...grant, label: "ex_" + "b".repeat(43) },
+      { ...grant, label: "x rk_" + "c".repeat(43) },
       { ...grant, bots: [] }, { ...grant, bots: [target(bot), target(bot)] },
       { ...grant, bots: [{ id: bot.id, revision: bot.revision + 1 }] },
       { ...grant, expiresAt: 0 },
