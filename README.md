@@ -25,6 +25,7 @@ Send a [keyboard](./deploy/buttons.md#send-a-keyboard) with the existing notific
 
 ## Operator guides
 
+- [Local Telegram pilot](./deploy/pilot.md) runs a private test group, two temporary callback tunnels and a signed receiver. Use `bun run pilot preflight` to check connectivity without bot tokens.
 - [Telegram controller](./deploy/controller.md) covers owner, operator and viewer roles, private chat selection and native bot creation. Only configured accounts can open the controller. Owners grant access.
 - [Permissions and templates](./deploy/policies.md) covers topic, file, formatting and URL restrictions. **Simulate** explains a decision without consuming quota or sending a message.
 - [Delivery](./deploy/delivery.md) covers idempotency keys, encrypted receipts, optional queued text delivery and recovery. Existing clients remain synchronous by default.
