@@ -1,6 +1,6 @@
 # Single-host deployment
 
-Use one host with a local Docker volume and outbound access to Telegram. Run the commands below in a POSIX shell from the repository root. Keep a single application replica. It owns controller polling, temporary upload cleanup and in-memory rate counters.
+Use one host with a local Docker volume and outbound access to Telegram. Run the commands below in a POSIX shell from the repository root. Keep a single application replica. It owns controller polling, temporary upload cleanup and delivery workers.
 
 ## First start
 
@@ -24,7 +24,7 @@ Expect a healthy gateway and HTTP 200 internally. Both `/health/live` and `/heal
 Use `docker compose stop caddy` to stop public traffic first. Use `docker compose stop gateway` to stop polling and drain active requests. The process waits up to 30 seconds. Compose allows it 40 seconds to exit. Effect reports an interruption as exit code 130. Check for the `Gateway stopped` log entry after an intentional stop. Treat interrupted sends as uncertain. Run `docker compose up -d` to start both services again. Never run `docker compose down -v` against data you intend to keep.
 
 - Use `docker compose logs gateway` and the request ID for diagnostics. Paths contain credentials. Caddy discards its runtime log, including reverse proxy errors. Do not enable access logs, debug dumps or request capture in another proxy. Keep Docker access restricted. Full Compose configuration and container inspection can reveal secret environment values.
-- Preserve all named volumes across updates. After a verified backup, run `docker compose up -d --build` to deploy. Recheck readiness. Restarting resets rate windows. Caddy persists its TLS state in its own volumes.
+- Preserve all named volumes across updates. After a verified backup, run `docker compose up -d --build` to deploy. Recheck readiness. Rolling limits persist across restarts. See [rotation, lockdown and recovery](./reliability.md) for private metrics and encrypted backups. Caddy persists its TLS state in its own volumes.
 - Revoke an exposed key through the controller immediately. If a real bot token leaks, replace it at Telegram. Register the replacement in the controller. Review relay bindings. Rotating a gateway key alone leaves a real bot token usable elsewhere.
 - Preserve the original encryption and HMAC keys during restore. Changing the encryption key makes existing managed credentials unreadable. HMAC replacement invalidates fingerprint lookups. Plan re-enrollment and reissue before retiring either deployment key.
 - If a restore rolls back revocations, keep the proxy stopped until you reconcile subsequent security changes. Run a restore rehearsal in isolation with no second poller.
@@ -34,6 +34,8 @@ Use `docker compose stop caddy` to stop public traffic first. Use `docker compos
 The default deployment accepts no clicks. Before enabling [Telegram intake](./intake.md), confirm the notification bot can dedicate its update stream to the gateway. The [button guide](./buttons.md) covers the controller settings. Keep outbound DNS and public TCP 443 available for [consumer webhooks](./push.md). Restrict access to internal networks at the host firewall. A backend using polling needs no public listener.
 
 ## Consistent SQLite backup
+
+For automated encrypted backups and offline reconciliation, follow the [encrypted snapshot guide](./reliability.md#encrypted-snapshots). The manual procedure below creates an unencrypted SQLite file.
 
 The live database uses a WAL. Use SQLite's snapshot operation to include committed changes. Keep free space for a second database in the volume. Direct the output to a protected directory outside the repository and retain it only after a successful exit.
 

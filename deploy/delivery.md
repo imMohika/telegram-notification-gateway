@@ -104,6 +104,7 @@ try {
     }
     if (version >= 7) {
       db.run("DELETE FROM diagnostic_codes")
+      db.run("DELETE FROM diagnostic_results")
       db.run("UPDATE members SET status = 'suspended', revision = revision + 1 WHERE status = 'active'")
     }
     if (version >= 9) {

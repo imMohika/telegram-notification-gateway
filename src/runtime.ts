@@ -3,6 +3,7 @@ import { BunHttpServer, BunServices } from "@effect/platform-bun"
 import { SqliteClient } from "@effect/sql-sqlite-bun"
 import { Effect, FileSystem, Layer, Schedule } from "effect"
 import { FetchHttpClient } from "effect/http"
+import { BackupLive } from "./backup/archive.ts"
 import { SettingsLive } from "./config.ts"
 import { ControllerLive } from "./controller/index.ts"
 import { MigrationLive } from "./database/migrations.ts"
@@ -15,6 +16,7 @@ import { SafeTracingLive } from "./security/tracing.ts"
 import { VaultLive } from "./security/vault.ts"
 import { Registry, Settings } from "./services/contracts.ts"
 import { DeliveryLive, DeliveryWorkerLive } from "./services/delivery.ts"
+import { DiagnosticsLive } from "./services/diagnostics.ts"
 import { LimitsLive } from "./services/limits.ts"
 import { MessageOwnershipLive } from "./services/ownership.ts"
 import { ReportsLive } from "./services/reports.ts"
@@ -50,6 +52,7 @@ const MaintenanceLive = Layer.effectDiscard(Effect.gen(function* () {
 
 // Build the database, outbound adapter and rate windows once for both interfaces.
 export const ServicesLive = MaintenanceLive.pipe(
+  Layer.provideMerge(DiagnosticsLive),
   Layer.provideMerge([InboxLive, ChannelsLive, IntakeLive]),
   Layer.provideMerge([PushLive, RegistryLive, DeliveryLive, MessageOwnershipLive, ReportsLive, LimitsLive]),
   Layer.provideMerge([StorageLive, VaultLive, TelegramLive]),
@@ -70,7 +73,9 @@ const ListenerLive = Layer.unwrap(Effect.gen(function* () {
 
 export const HttpLive = GatewayLive.pipe(Layer.provideMerge(ListenerLive))
 
-export const ApplicationLive = Layer.mergeAll(HttpLive, ControllerLive, DeliveryWorkerLive, PushWorkerLive, NoticesLive).pipe(
+export const ApplicationLive = Layer.mergeAll(
+  HttpLive, ControllerLive, DeliveryWorkerLive, PushWorkerLive, NoticesLive, BackupLive,
+).pipe(
   Layer.provide(ServicesLive),
   Layer.provide(SettingsLive),
   Layer.provide(SafeTracingLive),
