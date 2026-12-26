@@ -2,11 +2,15 @@
 
 An owner can open a bot or credential in the private controller and choose **Permissions → Content rules**. Use **‹ Back** to return to the draft. Choose **Review changes**, inspect the effective policy for each binding, then choose **Confirm**. Cancel discards the draft.
 
-A request must pass the rules on both the bot and its credential. A token-only relay uses the bot rules alone. Existing grants keep their previous behavior until an owner adds a restriction. The existing allowlist and method checks still apply.
+A request must pass the rules on both the bot and its credential. A token-only relay uses the bot rules alone. New credentials follow each connected bot’s current permissions, including future changes. Existing credentials retain their saved method lists and rate caps. To switch an existing credential, choose **Inherit bot permissions** in its permission draft. This clears its method, destination, content and rate restrictions. Check each binding before confirming. Expiry, network restrictions and callback setup stay unchanged.
+
+Under **What to send → Methods**, choose **Inherit**, **Allow** or **Deny** for an individual method. Both Inherit and Allow require bot approval. Allow records an explicit choice. Deny blocks the method even if the bot enables it later. **Inherit methods** clears only method exceptions. Selecting a fixed method preset blocks unlisted methods.
+
+Under **Customize → Rate limit**, choose **Inherit** to use the bot’s shared quota. A numeric credential limit adds a separate cap across all its bindings. The per-chat limit still applies. Under **Content rules**, use **Inherit formatting** to remove a credential formatting override.
 
 ## Start with a preset
 
-Under **Permissions → Presets**, choose **Text notifications** for identity and text, **Notifications + media** to include rich messages, photos, documents and albums, **Interactive messages** for text, edits, polling and callback answers, or **Template-only messages** for named text templates. **Custom permissions** keeps the draft intact. See the [exact method lists](./controller-design.md#policy-and-simulation). Built-ins preserve existing content constraints. Template-only also sets the allowed names. Buttons need independent intake, delivery and clicker settings.
+Under **Permissions → Customize → Presets**, choose **Text notifications** for identity and text, **Notifications + media** to include rich messages, photos, documents and albums, **Interactive messages** for text, edits, polling and callback answers, or **Template-only messages** for named text templates. **Custom permissions** keeps the draft intact. See the [exact method lists](./controller-design.md#policy-and-simulation). Built-ins preserve existing content constraints. Template-only also sets the allowed names. Buttons need independent intake, delivery and clicker settings.
 
 Choose **Apply to draft** after comparing the additions, removals and retained limits. The draft still needs **Review changes → Confirm**. For a shared key, inspect every binding with **Next ›** before confirming. **Why these permissions?** identifies which policy blocks a method and shows each source’s limits. **Compare changes** on an existing grant shows its previous settings.
 
@@ -14,7 +18,7 @@ Choose **Apply to draft** after comparing the additions, removals and retained l
 
 ## Restrict networks
 
-Open **Networks** on the bot or credential. **Add network** accepts an IPv4 or IPv6 host or CIDR range. Confirm the before and after lists. Every enabled list must match. **Test IP access** checks both levels for the selected binding without sending. For multi-bot credentials, use **Next bot**. Removing the last range blocks every address. **Disable** removes that level’s restriction. Changing a network affects the next decision, including open polls and queued work.
+Open **Networks** in **Bot settings** or **App settings**. **Add network** accepts an IPv4 or IPv6 host or CIDR range. Confirm the before and after lists. Every enabled list must match. **Test IP access** checks both levels for the selected binding without sending. For multi-bot credentials, use **Next bot**. Removing the last range blocks every address. **Disable** removes that level’s restriction. Changing a network affects the next decision, including open polls and queued work.
 
 ## Content rules
 
@@ -64,7 +68,7 @@ Use nonsecret template text. The controller receives definitions in chat and sto
 
 ## Simulate a request
 
-Under **Credentials**, open a credential and choose **Simulate**. Select a bound bot if necessary. For a token-only relay, open **Relay allowlist**, select the bot and choose **Simulate**.
+Under **App access**, open an app and choose **Check permissions**. Select a bound bot if necessary. For a token-only relay, open **My bots**, select the bot and choose **Check permissions**.
 
 Choose a method. For methods that need parameters, send a sample JSON object using synthetic content. Keep all credentials and real notification content out of chat. The controller checks the current binding, status, expiry, destination, ownership for edits, content rules and the cost of an album against the full quota. It explains denials privately.
 

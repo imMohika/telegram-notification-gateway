@@ -40,6 +40,7 @@ type Preferences = typeof Preferences.Type
 export type UsageScope = { botId?: string; credentialId?: string }
 export type Days = 1 | 7 | 30
 interface Usage {
+  lastSend: number | null
   start: number
   values: number[]
   sent: number
@@ -170,6 +171,7 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
     const start = periodStart(now, "daily") - (days - 1) * day
     const width = days === 1 ? day / 24 : day
     const rows = yield* sql`SELECT CAST((at - ${start}) / ${width} AS INTEGER) AS bucket,
+      max(at) FILTER (WHERE outcome = 'accepted' AND method LIKE 'send%') AS lastSend,
       count(*) FILTER (WHERE outcome = 'accepted' AND method LIKE 'send%') AS sent,
       count(*) FILTER (WHERE outcome = 'denied' AND status <> 429) AS denied,
       count(*) FILTER (WHERE outcome IN ('failed', 'rejected') AND status <> 429) AS failed,
@@ -179,11 +181,12 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
       ${scope.botId ? sql`AND botId = ${scope.botId}` : sql``}
       ${scope.credentialId ? sql`AND credentialId = ${scope.credentialId}` : sql``}
       GROUP BY bucket`.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
-        bucket: Schema.Int, sent: Schema.Int, denied: Schema.Int, failed: Schema.Int, unknown: Schema.Int, limited: Schema.Int,
+        bucket: Schema.Int, lastSend: Schema.NullOr(Schema.Int), sent: Schema.Int, denied: Schema.Int, failed: Schema.Int, unknown: Schema.Int, limited: Schema.Int,
       })))))
     const values = Array<number>(Math.floor((now - start) / width) + 1).fill(0)
-    const result = { start, values, sent: 0, denied: 0, failed: 0, unknown: 0, limited: 0 }
+    const result: Usage = { start, values, lastSend: null, sent: 0, denied: 0, failed: 0, unknown: 0, limited: 0 }
     for (const row of rows) {
+      if (row.lastSend !== null && (result.lastSend === null || row.lastSend > result.lastSend)) result.lastSend = row.lastSend
       values[row.bucket] = row.sent
       for (const name of ["sent", "denied", "failed", "unknown", "limited"] as const) result[name] += row[name]
     }

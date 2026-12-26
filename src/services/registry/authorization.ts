@@ -2,12 +2,12 @@ import { Clock, Effect, Redacted, Schema } from "effect"
 import type { Records } from "../../database/records.ts"
 import { validToken } from "../../security/vault.ts"
 import { GatewayError } from "../contracts.ts"
-import { scopeDenial } from "../policy.ts"
+import { credentialLimit, scopeDenial } from "../policy.ts"
 import { incident } from "../incidents.ts"
 import { checkNetworks } from "../networks.ts"
 import { checkLockdown } from "./reliability.ts"
 import type { Auth, Method, QueuedIdentity, Vault } from "../contracts.ts"
-import { Mode, PolicyJson, protect, unauthorized } from "./schema.ts"
+import { BotPolicyJson, Mode, PolicyJson, protect, unauthorized } from "./schema.ts"
 
 const Grants = Schema.Array(Schema.Struct({
   botId: Schema.String,
@@ -15,7 +15,7 @@ const Grants = Schema.Array(Schema.Struct({
   tokenRevision: Schema.Int,
   mode: Mode,
   ciphertext: Schema.NullOr(Schema.String),
-  botPolicy: PolicyJson,
+  botPolicy: BotPolicyJson,
   credentialId: Schema.NullOr(Schema.String),
   credentialPolicy: Schema.NullOr(PolicyJson),
   currentVersion: Schema.Int,
@@ -86,8 +86,8 @@ export const authorization = ({ sql }: Records, vault: Vault["Service"]) => {
       botId: grant.botId,
       tokenRevision: grant.tokenRevision,
       credentialId: grant.credentialId,
-      botLimit: grant.botPolicy.limit,
-      credentialLimit: grant.credentialPolicy?.limit ?? null,
+      botLimit: botPolicy.limit,
+      credentialLimit: credentialLimit(credentialPolicy),
     }
   }, sql.withTransaction, protect)
 

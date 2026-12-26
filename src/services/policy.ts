@@ -1,6 +1,31 @@
 import { Effect, Schema } from "effect"
-import { GatewayError, type Method, type Payload, type Policy } from "./contracts.ts"
+import { GatewayError, methods, type Method, type Payload, type Policy } from "./contracts.ts"
 import { namesIn, placeholder } from "./rules.ts"
+
+export const inheritedPolicy: Policy = {
+  methods: [], deniedMethods: [], destinations: "inherit", chats: [], limit: "inherit",
+}
+
+export function methodState(policy: Pick<Policy, "methods" | "deniedMethods">, method: Method) {
+  if (policy.deniedMethods?.includes(method)) return "deny"
+  if (policy.methods.includes(method)) return "allow"
+  return policy.deniedMethods === undefined ? "deny" : "inherit"
+}
+
+export function setMethod(policy: Policy, method: Method, state: ReturnType<typeof methodState>): Policy {
+  const next = (entry: Method) => entry === method ? state : methodState(policy, entry)
+  const allowed = methods.filter((entry) => next(entry) === "allow")
+  if (!policy.deniedMethods && state !== "inherit") return { ...policy, methods: allowed }
+  return {
+    ...policy,
+    methods: allowed,
+    deniedMethods: methods.filter((entry) => next(entry) === "deny"),
+  }
+}
+
+export function credentialLimit(policy: Policy | null) {
+  return typeof policy?.limit === "number" ? policy.limit : null
+}
 
 const allows = (policy: Policy, chatId: string) => policy.destinations === "any" ||
   (policy.destinations === "allowlist" && policy.chats.includes(chatId))
@@ -9,7 +34,7 @@ const allows = (policy: Policy, chatId: string) => policy.destinations === "any"
 // the simulator always provide either a normalized chat ID or null.
 export function scopeDenial(bot: Policy, credential: Policy | null, method: Method, chatId?: string | null) {
   if (!bot.methods.includes(method)) return "The bot blocks this method."
-  if (credential && !credential.methods.includes(method)) return "The credential blocks this method."
+  if (credential && methodState(credential, method) === "deny") return "The credential blocks this method."
   if (method === "getMe" || method === "getUpdates" || chatId === undefined) return null
   if (!chatId || !allows(bot, chatId)) return "The bot does not allow this destination."
   if (credential && credential.destinations !== "inherit" && !allows(credential, chatId)) {
@@ -38,12 +63,18 @@ export function intersectRules(bot: Policy, credential: Policy): Partial<Policy>
   }
 }
 
+export function formattingRestriction(policy: Policy) {
+  if (policy.allowFormatting !== false) return
+  return methodState(policy, "sendRichMessage") !== "deny" ? "Plain text only · sendRichMessage blocked" : "Plain text only"
+}
+
 export function describeRules(policy: Policy) {
   const lines: string[] = []
   if (policy.topics) lines.push("Topics · " + (policy.topics.join(", ") || "None"))
   if (policy.mediaTypes) lines.push("Attachments · " + (policy.mediaTypes.join(", ") || "None"))
   if (policy.maxUploadBytes) lines.push("Uploads only · " + policy.maxUploadBytes + " bytes total")
-  if (policy.allowFormatting === false) lines.push("Plain text only")
+  const formatting = formattingRestriction(policy)
+  if (formatting) lines.push(formatting)
   if (policy.templates?.length) lines.push("Defined templates · " + policy.templates.map((t) => t.name).join(", "))
   if (policy.templateNames) lines.push("Templates only · " + (policy.templateNames.join(", ") || "None"))
   return lines

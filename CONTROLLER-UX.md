@@ -1,6 +1,6 @@
-# Telegram controller UX · v1.3.0 design brief
+# Telegram controller UX
 
-**Status** — See the [screen specification and acceptance checks](./deploy/controller-design.md). This brief expands the [agent handoff](./HANDOFF.md). The [current controller guide](./deploy/controller.md) describes the shipped experience.
+**Status** — See the [screen specification and acceptance checks](./deploy/controller-design.md). This brief expands the [agent handoff](./HANDOFF.md). The [current controller guide](./deploy/controller.md) describes the current flows.
 
 ## First deliverable
 
@@ -28,57 +28,47 @@ Cover Home, bot lists and details, registration, credential issuance and rotatio
 
 ## Home and navigation
 
-Use short labels and consistent placement. Illustrative data below includes planned features from later milestones. Keep the layout readable on a narrow screen. Pair every icon or color with text.
+Show an owner with an empty gateway two choices.
 
 ```text
-🟢 Notification Gateway · Online
-Owner · 3 bots · 8 credentials · 4 members
+Send your first notification
 
-Today · UTC
-1,284 notifications delivered
-12 requests denied
-2 delivery failures
-
-⚠️ 2 items need attention
-
-[ Bots          ] [ Credentials   ]
-[ Members       ] [ Permissions   ]
-[ Activity      ] [ Diagnostics   ]
-[ Notifications ] [ Settings      ]
+[ Connect your first bot ]
+[ How it works           ]
 ```
 
-- Make **Needs attention** open the relevant filtered list. Distinguish failed sends, denied requests and unknown outcomes. Define each counter and its time window. Hide counts outside the member’s scope.
-- Keep **Reports** and **Audit history** reachable through **Activity**. Keep subscriptions and alerts under **Notifications**. Show a safe empty state with a relevant first action.
-- Preserve list position and filters when going back. Use **Home** for a fresh overview. Explain what happens to unsaved work before leaving a draft.
-- Show human-readable times with a clear timezone for deadlines. Explain exactly what changed after a successful action. Give one useful recovery action after a failure.
+A returning owner sees the current totals and a short menu. The example includes one unfinished setup and one delivery issue.
+
+```text
+Notification gateway · Online
+Active bots · 2
+Active apps · 1
+
+Today · UTC
+Sent today · 18
+Failures · 0   Denied · 1   Unknown · 0
+
+[ Needs attention · 1             ]
+[ Choose recipients · @build_bot  ]
+[ My bots        ] [ App access   ]
+[ Activity       ] [ Settings     ]
+[ Add a bot                       ]
+```
+
+Use the selected bot or app as the starting point for a task. Keep daily actions on its first screen. Put token replacement, retirement and emergency controls under **Bot settings → Access controls**. Use **App settings** for key changes, disabling and removal. Show only the actions each role can take.
 
 ## Guided bot setup
 
-```text
-Add a bot · Step 1 of 5
-How will this bot be used?
+1. **Connect a bot.** Verify a new or existing bot. Show the Telegram identity and token custody before approving. Put relay registration under **Advanced connection**. A relay keeps its Telegram token with the caller.
+2. **Choose recipients.** Add people, groups, channels or numeric IDs. Show shared names beside IDs for the current draft. Keep previous picks. Require an explicit decision before switching from unrestricted access to a list.
+3. **Choose what to send.** Offer **Text only**, **Text + media** or **Interactive**. Keep individual methods, content rules and rate limits under **Customize**. Review and confirm the bot policy.
+4. **Connect an app.** Give the app a name. Let it follow the bot’s current and future permissions or restrict its access. Review and confirm. Save the one-time key privately. Open that app with **I saved the key**. A token-only relay requires separate confirmation.
 
-[ Create a new Telegram bot ]
-[ Connect an existing bot   ]
-[ Register a relay bot      ]
-[ Cancel                    ]
-```
-
-| Step | Owner action | Result to show |
-| --- | --- | --- |
-| 1 · Verify the bot | Choose native creation, existing managed bot or relay. Complete the appropriate exchange and review the verified identity. | Username, numeric ID, mode, approval status and who holds the token. Explain missing BotFather capabilities and offer the existing-bot route. |
-| 2 · Choose destinations | Pick a group or channel, or enter numeric IDs. Review any switch from inherited access to an explicit list. | Selected destinations, unverified posting rights and a clear warning if none are allowed. |
-| 3 · Set permissions | Choose a built-in preset or customize methods, limits, templates and content rules. | Effective permissions and the source of every restriction. |
-| 4 · Configure consumer access | Label the consumer, select the appropriate credential type and expiry, or explicitly choose eligible token-only relay access. | Credential scope and delivery instructions. Keep keyed relay as the default. |
-| 5 · Review and finish | Inspect the changes, confirm each required approval and complete issuance. Offer an optional, separately confirmed test when available. | Saved state, remaining setup tasks, exchange status and direct links to the bot and credential. |
-
-**Managed** means the gateway holds the Telegram token and consumers use virtual credentials. **Relay** means the consumer presents its own approved Telegram token. A required relay key adds a second check. Make this choice clear before requesting an exchange.
-
-The wizard spans multiple operations. Show the difference between saved steps and draft changes. Going back must retain safe draft values. Resuming should revalidate identity, authority, revisions and expiry. Regenerate expired exchanges through the proper owner action. Never persist raw secrets to resume a draft. Cancellation must explain what already exists in Telegram or the gateway.
+**Send test** checks the current policy and requires confirmation for a real notification. **Check permissions** only simulates the request. The [screen specification](./deploy/controller-design.md#guided-setup) describes what each step saves.
 
 ## Permissions and presets
 
-Offer **Text notifications**, **Notifications + media**, **Interactive messages**, **Template-only messages** and **Custom permissions**. Define the exact method and content rules for each before implementation. Reuse the [policy editor](./src/controller/editor.ts), [content rules](./deploy/policies.md) and [simulator](./src/controller/simulator.ts).
+Under **Customize → Presets**, offer **Text notifications**, **Notifications + media**, **Interactive messages**, **Template-only messages** and **Custom permissions**. Reuse the [policy editor](./src/controller/editor.ts), [content rules](./deploy/policies.md) and [simulator](./src/controller/simulator.ts).
 
 Apply a preset to an editable draft. Show additions, removals and unchanged restrictions before saving. An existing grant should never silently gain permissions. Display the effective result per bot when a relay key has multiple bindings.
 

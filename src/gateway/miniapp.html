@@ -129,7 +129,8 @@
     const label = webhook ? "Signing key" : relay ? "Relay key" : "Virtual token"
     variable = webhook ? "GATEWAY_SIGNING_KEY" : relay ? "TELEGRAM_RELAY_KEY" : "TELEGRAM_TOKEN"
     el("title").textContent = webhook ? "Webhook registered" : "Credential ready"
-    el("guide").textContent = "Save it now. You cannot reveal it again after closing this screen."
+    el("guide").textContent = "Save it now. You cannot reveal it again." +
+      (purpose === "claim" ? " When you return to chat, tap I saved the key if prompted." : "")
     el("label").textContent = label
     el("copy").textContent = webhook || relay ? "Copy key" : "Copy token"
     el("copy").onclick = () => copy(credential, label)
@@ -165,7 +166,7 @@
         reveal(webhook ? result.signing_key : result.token)
       } else if (purpose === "enroll") {
         el("title").textContent = "Ready for review"
-        el("guide").textContent = "Return to the controller and tap Review registrations to confirm the bot’s identity."
+        el("guide").textContent = "Return to the controller and tap Review bot to confirm the bot’s identity."
       } else if (purpose === "intake") {
         el("title").textContent = result.enabled ? "Callbacks connected" : "Callbacks disconnected"
         el("guide").textContent = "Return to the controller and tap Refresh status."

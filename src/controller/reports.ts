@@ -51,21 +51,12 @@ export const reports = Effect.fn("controller.reports")(function* (home: Step): R
     [button("Usage chart", usage(reports(home)))],
     [button("Yesterday", summary("daily")), button("Last week", summary("weekly"))],
   ]
-  const navigation = [...rows, [back(home)]]
-  if (role === "owner") {
-    const preferences = yield* service.settings(actor)
-    const toggle = (name: Subscription, label: string) => button(
-      label + (preferences[name] ? " · On" : " · Off"),
-      service.toggle(actor, preferences.revision, name).pipe(Effect.andThen(reports(home))),
-    )
-    rows.push([toggle("daily", "Daily"), toggle("weekly", "Weekly")], [toggle("alerts", "Alerts")])
-    rows.push([button("Alert filters", notifications(home))])
-  }
+  if (role === "owner") rows.push([button("Notifications", notifications(reports(home)))])
   rows.push([back(home)])
   return {
     widget: {
-      title: "Usage reports · UTC", rows: navigation,
-      detail: role === "owner" ? "Use Keyboard view to change subscriptions." : "View recent and completed periods.",
+      title: "Usage reports · UTC", rows,
+      detail: "View recent and completed periods.",
     },
     text: [
       "Usage reports · UTC",

@@ -3,11 +3,63 @@ import { Effect, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { Policy, Registry, methods, type Method } from "../src/services/contracts.ts"
 import { PolicyJson } from "../src/services/registry/schema.ts"
-import { applyPolicy, intersectRules } from "../src/services/policy.ts"
+import { applyPolicy, inheritedPolicy, intersectRules, methodState, setMethod } from "../src/services/policy.ts"
+import { effectivePolicy } from "../src/controller/ui.ts"
 import { preparePayload } from "../src/telegram/payload.ts"
-import { actor, approve, issue, rejects, run, secret, target } from "./registry.fixture.ts"
+import { actor, approve, issue, rejects, request, run, secret, target } from "./registry.fixture.ts"
 
-const bot: Policy = { methods, destinations: "allowlist", chats: ["-52", "-53"], limit: 20 }
+test("one inherited key follows each relay's live methods, recipients, formatting and quota", () =>
+  run(Effect.gen(function* () {
+    const registry = yield* Registry
+    const one = secret("601:synthetic")
+    const two = secret("602:synthetic")
+    for (const token of [one, two]) {
+      const bot = yield* approve("relay", token)
+      yield* registry.admin(actor, { op: "botPolicy", target: target(bot), policy: {
+        ...bot.policy, methods: token === one ? ["getMe"] : ["sendRichMessage"],
+        chats: [token === one ? "-10" : "-20"], limit: token === one ? 10 : 55,
+      } })
+    }
+    const { bots } = yield* registry.snapshot()
+    const code = yield* request({
+      op: "issue", kind: "relay", label: "Shared", bots: bots.map(target), policy: inheritedPolicy, expiresAt: null,
+    })
+    const key = yield* registry.claim(code)
+    const send = (token: typeof one, chat: string) => registry.authorize({ token, key }, "sendRichMessage", chat)
+    yield* rejects(send(one, "-10"), "Forbidden")
+    yield* rejects(send(two, "-10"), "Forbidden")
+    const second = yield* send(two, "-20")
+    expect(second.botLimit).toBe(55)
+    expect(second.credentialLimit).toBeNull()
+    const first = bots.find((item) => item.telegramId === "601")!
+    yield* registry.admin(actor, { op: "botPolicy", target: target(first), policy: {
+      ...first.policy, methods: ["sendRichMessage"], chats: ["-30"], limit: 70, allowFormatting: false,
+    } })
+    yield* rejects(send(one, "-10"), "Forbidden")
+    const updated = yield* send(one, "-30")
+    expect(updated.botLimit).toBe(70)
+    const payload = yield* preparePayload("sendRichMessage", { chat_id: -30, rich_message: { markdown: "Example" } })
+    yield* rejects(applyPolicy(updated.botPolicy, updated.credentialPolicy, "sendRichMessage", payload), "Forbidden")
+    const snapshot = yield* registry.snapshot()
+    const grant = snapshot.credentials[0]!
+    expect(grant.policy).toEqual(inheritedPolicy)
+    const denied = setMethod(grant.policy, "sendRichMessage", "deny")
+    yield* registry.admin(actor, { op: "credentialPolicy", target: target(grant),
+      bots: snapshot.bots.map(target), policy: denied, expiresAt: null })
+    yield* rejects(send(two, "-20"), "Forbidden")
+    expect(effectivePolicy(first, setMethod(denied, "sendRichMessage", "allow")).methods).toEqual(["getMe"])
+  })))
+
+test("legacy allowlists stay closed and changing one method preserves every other decision", () => {
+  const legacy: Policy = { ...grant, methods: ["sendMessage"] }
+  const changed = setMethod(legacy, "sendPhoto", "inherit")
+  expect(methodState(changed, "sendPhoto")).toBe("inherit")
+  expect(methodState(changed, "sendMessage")).toBe("allow")
+  expect(methodState(changed, "sendRichMessage")).toBe("deny")
+  expect(methodState({ ...legacy, methods: [] }, "sendMessage")).toBe("deny")
+})
+
+const bot = { methods, destinations: "allowlist", chats: ["-52", "-53"], limit: 20 } satisfies Policy
 const grant: Policy = { methods, destinations: "inherit", chats: [], limit: 30 }
 const fields = { chat_id: -52, text: "sample" }
 

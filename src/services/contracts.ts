@@ -118,11 +118,16 @@ export const Rate = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100
 export const Policy = Schema.Struct({
   ...PolicyRules,
   methods: Schema.Array(Method).check(Schema.isUnique()),
+  // Absence preserves legacy allowlists. With a deny list, unlisted methods follow the bot.
+  deniedMethods: Schema.optionalKey(Schema.Array(Method).check(Schema.isUnique())),
   destinations: Schema.Literals(["any", "allowlist", "inherit"]),
   chats: ChatIds,
-  limit: Rate,
+  limit: Schema.Union([Rate, Schema.Literal("inherit")]),
 })
 export type Policy = typeof Policy.Type
+export const BotPolicy = Schema.Struct({ ...Policy.fields, limit: Rate }).check(
+  Schema.makeFilter((policy) => policy.deniedMethods === undefined && policy.destinations !== "inherit"),
+)
 export type Mode = "relay" | "managed"
 export type RelayAuth = "token_only" | "key_required"
 export type CredentialKind = "relay" | "virtual"
@@ -134,7 +139,7 @@ export interface BotRecord {
   mode: Mode
   status: "pending" | "active" | "disabled" | "retired"
   relayAuth: RelayAuth
-  policy: Policy
+  policy: typeof BotPolicy.Type
   revision: number
   replaces: string | null
 }

@@ -19,7 +19,8 @@ function attachments(policy: Policy, done: Update): Step {
       const next = enabled ? selected.filter((entry) => entry !== kind) : [...selected, kind]
       return [button((enabled ? "✓ " : "") + kind, attachments({ ...policy, mediaTypes: next }, done))]
     })
-    rows.push([back(done(policy))])
+    const { mediaTypes: _, ...unrestricted } = policy
+    rows.push([button("Clear attachment restrictions", done(unrestricted))], [back(done(policy))])
     const detail = "The gateway checks every album item. A thumbnail counts as a photo."
     return { text: "Allowed media types\n\n" + detail, rows, widget: { title: "Allowed media types", detail, rows } }
   })
@@ -65,7 +66,7 @@ export function restrictions(policy: Policy, bot: boolean, finish: Update): Step
     const next: Update = (value) => restrictions(value, bot, finish)
     const here = next(policy)
     const change = (patch: Partial<Policy>) => next({ ...policy, ...patch })
-    const reset = (key: "topics" | "maxUploadBytes" | "templateNames") => {
+    const reset = (key: "topics" | "maxUploadBytes" | "templateNames" | "allowFormatting") => {
       const updated = { ...policy }
       delete updated[key]
       return next(updated)
@@ -85,8 +86,11 @@ export function restrictions(policy: Policy, bot: boolean, finish: Update): Step
         here, (value) => value === "clear" ? reset("maxUploadBytes")
           : validNumber(value) && validBytes(Number(value)) ? change({ maxUploadBytes: Number(value) }) : invalid,
       ))],
-      [button(policy.allowFormatting === false ? "Permit formatting" : "Plain text only",
-          change({ allowFormatting: policy.allowFormatting === false }))],
+      bot ? [button(policy.allowFormatting === false ? "Permit formatting" : "Block formatting",
+        change({ allowFormatting: policy.allowFormatting === false }))] : [
+        button("Permit formatting", change({ allowFormatting: true })),
+        button("Block formatting", change({ allowFormatting: false })),
+      ],
       [button("Template access", prompt(
         "Send up to eight names separated by spaces. This blocks free text, edits and media. Send a single dash (-) to remove this restriction. The bot must define each template.",
         here, (input) => {
@@ -96,14 +100,18 @@ export function restrictions(policy: Policy, bot: boolean, finish: Update): Step
         },
       ))],
     ]
+    if (!bot) rows.push([button("Inherit formatting", reset("allowFormatting"))])
+    const formatting = !bot && policy.allowFormatting === undefined ? "Formatting inherited"
+      : policy.allowFormatting === false ? "Plain text only" : bot ? "Formatting allowed" : "Formatting allowed if the bot permits it"
     if (bot) rows.push([button("Define templates", templates(policy, next))])
     rows.push([back(finish(policy))])
     return {
-      text: ["Content rules", ...describeRules(policy), "These changes stay in the draft until you confirm the policy."].join("\n\n"),
+      text: ["Content rules", ...(policy.allowFormatting === false ? [] : [formatting]),
+        ...describeRules(policy), "These changes stay in the draft until you confirm the policy."].join("\n\n"),
       widget: {
         title: "Content rules · Draft",
         detail: [
-          policy.allowFormatting === false ? "Plain text only" : "Formatting allowed",
+          formatting,
           policy.maxUploadBytes && "Upload limit · " + policy.maxUploadBytes + " bytes",
         ].filter(Boolean).join("\n"),
         rows,

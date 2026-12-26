@@ -2,7 +2,7 @@ import { Clock, Effect, Schema } from "effect"
 import type { SqlClient } from "effect/sql"
 import { GatewayError, type Access, type Method } from "../services/contracts.ts"
 import { scopeDenial } from "../services/policy.ts"
-import { PolicyJson } from "../services/registry/schema.ts"
+import { BotPolicyJson, PolicyJson } from "../services/registry/schema.ts"
 
 export const forbidden = () => new GatewayError({ kind: "Forbidden" })
 export const conflict = () => new GatewayError({ kind: "Conflict" })
@@ -27,7 +27,7 @@ const Grant = Schema.Struct({
   botRevision: Schema.Int,
   credentialRevision: Schema.NullOr(Schema.Int),
   intakeRevision: Schema.Int,
-  botPolicy: PolicyJson,
+  botPolicy: BotPolicyJson,
   credentialPolicy: Schema.NullOr(PolicyJson),
   id: Schema.NullOr(Schema.String),
   mode: Schema.NullOr(Schema.Literals(["poll", "webhook"])),

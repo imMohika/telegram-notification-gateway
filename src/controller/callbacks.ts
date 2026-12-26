@@ -102,6 +102,7 @@ function draft(mode: Mode, rules: Rules, save: Save, cancel: Step): Step {
     ]
     return {
       text: title + "\n\n" + describe(rules) + "\n\nYour backend must authorize each action and reject duplicate events.",
+      widgetButton: "Widget view",
       widget: {
         title, detail: (rules.users ? rules.users.length + " selected users" : "Any Telegram user") +
           " · " + (rules.singleUse ? "Single use" : "Repeat clicks") + "\nExpires in " + rules.ttl / 60 + " min",

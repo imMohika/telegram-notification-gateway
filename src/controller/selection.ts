@@ -13,10 +13,10 @@ export function selection(picker: Picker) {
   const id = randomInt(1, 2 ** 31 - 1)
   const keyboard = new Keyboard().oneTime().resized()
   if (picker.kind === "chat") {
-    keyboard.requestChat("Group", id, { chat_is_channel: false })
-      .requestChat("Channel", -id, { chat_is_channel: true })
+    keyboard.requestChat("Group", id, { request_title: true, chat_is_channel: false })
+      .requestChat("Channel", -id, { request_title: true, chat_is_channel: true })
   } else if (picker.kind === "users") {
-    keyboard.requestUsers("Choose people", id, { user_is_bot: false, max_quantity: 10 })
+    keyboard.requestUsers("Choose people", id, { user_is_bot: false, request_name: true, max_quantity: 10 })
   } else {
     if (picker.kind === "user") keyboard.requestUsers("Select member", id, { user_is_bot: false, max_quantity: 1 })
     else keyboard.requestManagedBot("Create bot", id)
@@ -80,14 +80,18 @@ export function resolveSelection(
   if (picker.kind === "chat") {
     const chat = message.chat_shared
     if (!shared(chat) || Math.abs(chat.request_id) !== id) return
-    return picker.add(String(chat.chat_id))
+    return picker.add(String(chat.chat_id), chat.title)
   }
   if (picker.kind === "users") {
     const people = message.users_shared
     if (!sharedUsers(people) || people.request_id !== id) return
     const ids = people.users.map((person) => String(person.user_id))
     if (new Set(ids).size !== ids.length) return
-    return picker.add(ids)
+    const names = new Map<string, string>()
+    for (const person of people.users) {
+      if (person.first_name) names.set(String(person.user_id), [person.first_name, person.last_name].filter(Boolean).join(" "))
+    }
+    return picker.add(ids, names)
   }
 
   // ManagedBotCreated has no request_id. Bind the next service message to

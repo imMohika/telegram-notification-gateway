@@ -2,22 +2,22 @@
 
 ## Plan a credential replacement
 
-In a private controller chat, open **Credentials → a credential → Rotate**. Confirm to retire the old version on claim, or choose **Set overlap** and enter 1–10,080 whole minutes (up to seven days). Review the credential and interval, then confirm. Exchange the code privately over HTTPS within five minutes. Abandoning a claim leaves existing versions unchanged.
+In a private controller chat, open **App access → an app → App settings → Replace access key**. Confirm to retire the old version on claim, or choose **Set overlap** and enter 1–10,080 whole minutes (up to seven days). Review the credential and interval, then confirm. Exchange the code privately over HTTPS within five minutes. Abandoning a claim leaves existing versions unchanged.
 
-The interval starts when the recipient redeems the code. A second redemption against a newer rotation replaces the previous overlap. At most the current and immediately preceding versions work. The initial deadline is capped by credential expiry. Both versions use the current bindings, network rules, methods, destinations, quota and expiry. Disabling the credential blocks both. **Revoke** permanently blocks both. Use revocation immediately for an incident.
+The interval starts when the recipient redeems the code. A second redemption against a newer rotation replaces the previous overlap. At most the current and immediately preceding versions work. The initial deadline is capped by credential expiry. Both versions use the current bindings, network rules, methods, destinations, quota and expiry. Disabling the credential blocks both. **Remove access** permanently blocks both. Use revocation immediately for an incident.
 
-- The credential and Rotate screens show when each version last passed authentication and method authorization. A timestamp does not prove that a send succeeded. Rotation and the replacement's first use generate incidents. Enable credential alerts under **Notifications** to receive them.
+- The app settings and key replacement screens show when each version last passed authentication and method authorization. A timestamp does not prove that a send succeeded. Rotation and the replacement's first use generate incidents. Enable credential alerts under **Settings → Notifications** to receive them.
 - Edits and callback ownership follow the credential. Either version can consume the same polling inbox during overlap. Keep only one poller running. The signed destination and its signing key are unchanged.
 - [Idempotency and queue receipts](./delivery.md) follow the exact secret. Retrying under the replacement may duplicate a send. A queued job submitted with the prior version can run only while that version is still authorized. Choose an overlap long enough for scheduled work or cancel and reconcile pending jobs before switching.
 - Telegram bot tokens have a separate replacement procedure. Rotating a relay key cannot prevent someone holding the real bot token from reaching Telegram independently.
 
 ## Emergency lockdown
 
-An owner can open **Lockdown** in Settings for the whole gateway, on a bot for all its callers, or on a credential for the application across all its bindings. Token-only relays use bot and gateway controls. Review the reference, choose **Start lockdown** and confirm. The controller checks owner status and the displayed lock revision inside the audit transaction.
+An owner can open **Emergency stop** in **Settings** for the whole gateway, **Bot settings → Access controls** for all callers of a bot or **App settings** for every binding of an app. Token-only relays use bot and gateway controls. Review the reference, choose **Start lockdown** and confirm. The controller checks owner status and the displayed lock revision inside the audit transaction.
 
 Matching consumer requests, open polls on their next check, new button intake and callback delivery fail authorization. Already dispatched traffic may finish. Pending sends, including scheduled sends, are permanently failed with status 403 and their encrypted bodies removed. A confirmed flood refusal from an in-flight job cannot schedule a retry after recovery. Polling events already accepted remain subject to normal expiry. Withheld webhook attempts may enter the dead queue. Inspect events before manually retrying.
 
-Owner management, one-time administrative exchanges, runtime health, backups and notices stay available. Review affected bots, credentials, network policies and Activity. Cancel compromised access and reconcile uncertain deliveries. Return to the same **Lockdown** screen, choose **End lockdown** and confirm. Other locks remain active. Ending a lock does not re-enable disabled bots or credentials. Start and end are independently audited and persist across restarts.
+Owner management, one-time administrative exchanges, runtime health, backups and notices stay available. Review affected bots, credentials, network policies and Activity. Cancel compromised access and reconcile uncertain deliveries. Return to the same **Emergency stop** screen, choose **End lockdown** and confirm. Other locks remain active. Ending a lock does not re-enable disabled bots or credentials. Start and end are independently audited and persist across restarts.
 
 ## Rolling limits and private metrics
 

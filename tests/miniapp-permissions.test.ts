@@ -128,6 +128,45 @@ test("shared relay review intersects every bot, preserves expiry and bindings an
     expect(saved.policy.methods).toEqual(["getMe", "sendMessage"])
   })))
 
+test("reviewed exceptions preserve inheritance and cannot override the bot", () =>
+  run(Effect.gen(function* () {
+    const registry = yield* Registry
+    const bot = yield* approve("managed", secret("501:synthetic"))
+    const { row, value } = yield* issue("virtual", [bot])
+    const ref: PermissionTarget = { kind: "credential", ...target(row) }
+    yield* open(ref)
+    const input = {
+      action: "review", methods: ["editMessageText"], deniedMethods: ["sendPhoto"],
+      destinations: "inherit", chats: [], limit: "inherit", formatting: "deny",
+    }
+    yield* denied(permissions(actor, ref, { ...input, deniedMethods: input.methods }, "form"), "BadRequest")
+    const review = yield* check(ref, input)
+    const details = review.effective[0]!.details
+    expect(details).toContain("sendMessage")
+    expect(details).toContain("sendRichMessage blocked")
+    expect(details).not.toContain("sendPhoto")
+    expect(details).not.toContain("editMessageText")
+    yield* check(ref, { action: "save", reviewId: review.reviewId })
+    const auth = { token: value, key: null }
+    expect((yield* registry.authenticate(auth, "sendMessage")).credentialLimit).toBeNull()
+    for (const method of ["sendPhoto", "editMessageText"] as const) {
+      expect((yield* Effect.flip(registry.authenticate(auth, method))).kind).toBe("Forbidden")
+    }
+    const saved = (yield* registry.snapshot()).credentials[0]!
+    const next: PermissionTarget = { kind: "credential", ...target(saved) }
+    yield* open(next)
+    yield* denied(permissions(actor, next, draft, "form"), "BadRequest")
+    const rate = yield* check(next, { ...input, limit: 25 })
+    yield* check(next, { action: "save", reviewId: rate.reviewId })
+    const limited = (yield* registry.snapshot()).credentials[0]!
+    expect(limited.policy).toEqual({ ...saved.policy, limit: 25 })
+    const final: PermissionTarget = { kind: "credential", ...target(limited) }
+    yield* open(final)
+    const clear = yield* check(final, { ...input, formatting: "inherit" })
+    yield* check(final, { action: "save", reviewId: clear.reviewId })
+    expect((yield* registry.snapshot()).credentials[0]!.policy.allowFormatting).toBeUndefined()
+  })))
+
 test("confirmation fails after review expiry or a policy change on a bound bot", () =>
   run(Effect.gen(function* () {
     const registry = yield* Registry

@@ -18,6 +18,7 @@ interface Session {
   expires: number
   rows: (Button & { nonce: string })[][]
   input: Page["input"]
+  protectedText: boolean
   copy: Page["code"] | null
   miniApp: Page["miniApp"]
   example: Page["example"]
@@ -37,7 +38,7 @@ function currentButton(session: Session, data: string | undefined) {
 }
 
 const ttl = 5 * 60_000
-const outdated = "This menu expired. Open /start again."
+const outdated = "This menu closed. Use the latest message or /start to resume saved setup."
 
 // Long lists of numeric IDs, topics or IPv6 ranges may exceed Telegram's
 // message limit. Never truncate a grant review or repeat an action to page it.
@@ -97,7 +98,9 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       ctx.chat.id !== ctx.from?.id || ctx.businessConnectionId) return
 
     const session = sessions.get(actor)
-    if (session && (session.role !== role || session.revision !== member.revision || session.expires <= await run(Clock.currentTimeMillis))) {
+    // A verified, expired keyboard can reopen Home. Never dispatch its old action.
+    if (session && (session.role !== role || session.revision !== member.revision ||
+      (!ctx.callbackQuery && session.expires <= await run(Clock.currentTimeMillis)))) {
       closeSession(actor)
       if (session.picker && ctx.message) {
         await ctx.reply(outdated, { reply_markup: { remove_keyboard: true } })
@@ -147,7 +150,12 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
             return
           }
           closeSession(actor)
-          await callback.answerCallbackQuery().catch(() => undefined)
+          const expired = session.expires <= await run(Clock.currentTimeMillis)
+          await callback.answerCallbackQuery(expired ? { text: "Menu expired. Nothing changed." } : {}).catch(() => undefined)
+          if (expired) {
+            await render(callback, home(), false, session)
+            return
+          }
           await render(callback, item.next, item.openWidget, session)
         })
       }
@@ -202,8 +210,8 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       simulator: "Open request simulator",
     }
     const rows = screen.rows.map((row) => row.map((entry) => ({ ...entry, nonce: opaqueId() })))
-    if (available && !widgets) {
-      rows.push([{ ...button("Widget view", Effect.succeed(screen)), openWidget: true, nonce: opaqueId() }])
+    if (available && !widgets && screen.widgetButton) {
+      rows.push([{ ...button(screen.widgetButton, Effect.succeed(screen)), openWidget: true, nonce: opaqueId() }])
     }
     const state: Session = {
       messageId: 0,
@@ -214,6 +222,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       widget,
       rows: widget ? [[{ ...button("Keyboard view", Effect.succeed(screen)), nonce: widget.escape }]] : rows,
       input: widget ? undefined : screen.input,
+      protectedText: !!screen.code || !!screen.sensitive,
       copy: screen.code,
       miniApp: tool ? {
         text: labels[tool.purpose], url: publicOrigin + "/miniapp/" + tool.purpose + "/" + toolId,
@@ -235,8 +244,8 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     }
     const options = { reply_markup: menu, link_preview_options: { is_disabled: true }, entities }
     // Telegram cannot change content protection when editing a message.
-    const protectedText = screen.code !== undefined
-    const wasProtected = previous?.copy !== undefined
+    const protectedText = state.protectedText
+    const wasProtected = previous?.protectedText ?? false
     try {
       if (widget) {
         try {

@@ -11,7 +11,7 @@ import { exchangeLinks } from "./exchange-links.ts"
 import { incident } from "./incidents.ts"
 import { requireOwner } from "./members.ts"
 import { networkRules } from "./networks.ts"
-import { applyPolicy, scopeDenial } from "./policy.ts"
+import { applyPolicy, credentialLimit, scopeDenial } from "./policy.ts"
 import { checkLockdown, isLocked } from "./registry/reliability.ts"
 import { Actor, invalid, protect, unauthorized } from "./registry/schema.ts"
 
@@ -141,7 +141,7 @@ const make = Effect.gen(function* () {
       const entry: Activity = { requestId: id, at, botId, credentialId, method: "sendMessage",
         category: null, durationMs: 0, status: 499, outcome: "denied" }
       const access: Access = { botId, credentialId, token, tokenRevision: bot.tokenRevision, botPolicy: bot.policy,
-        credentialPolicy: policy, botLimit: bot.policy.limit, credentialLimit: policy?.limit ?? null }
+        credentialPolicy: policy, botLimit: bot.policy.limit, credentialLimit: credentialLimit(policy) }
       const payload = yield* preparePayload("sendMessage", {
         chat_id: chatId, text: "Gateway delivery test",
         ...(channel ? { reply_markup: { inline_keyboard: [[{ text: "Confirm test", callback_data: "tng-test." + id }]] } } : {}),

@@ -1,6 +1,6 @@
 # Restrict consumer IP addresses
 
-An owner can open **Networks** from a bot, a virtual credential or a relay key. Each list permits up to 64 numeric IPv4 or IPv6 hosts or CIDR ranges. Hostnames and IPv6 zone IDs are invalid. A bare address matches one host. IPv4-mapped IPv6 hosts use the IPv4 rules. Use native IPv4 syntax for their subnets.
+An owner can open **Networks** in **Bot settings** or **App settings**. Each list permits up to 64 numeric IPv4 or IPv6 hosts or CIDR ranges. Hostnames and IPv6 zone IDs are invalid. A bare address matches one host. IPv4-mapped IPv6 hosts use the IPv4 rules. Use native IPv4 syntax for their subnets.
 
 - **Add network** previews the change. The first entry restricts access. Adding another range permits either range within that list.
 - **Remove network** removes one entry. Removing the last blocks every address. **Disable** separately removes the restriction after confirmation.

@@ -29,6 +29,8 @@
   #list { margin-top:10px }
   #methods label { display:flex; gap:12px; align-items:center; min-height:44px; border-bottom:1px solid var(--line);
     font:15px/1.3 monospace }
+  #methods select { width:114px; margin-left:auto }
+  #methods label { overflow-wrap:anywhere; min-width:0 }
   #methods label:last-child { border-bottom:0 }
   input[type=checkbox] { width:20px; height:20px; min-height:0; accent-color:#1266cd; margin:0 }
   button { background:var(--wash); color:var(--accent); border:none; font-weight:650; cursor:pointer }
@@ -63,10 +65,15 @@
     </section>
     <section>
       <h2>Allowed methods</h2>
-      <p>Some clients need getMe to start. An empty selection blocks every method.</p>
+      <p id="methodHint">Some clients need getMe to start. An empty selection blocks every method.</p>
       <div id="methods"></div>
     </section>
     <section>
+      <label id="formatRow" hidden>Formatting
+        <select id="formatting"><option value="inherit">Inherit</option><option value="allow">Allow within bot policy</option><option value="deny">Deny</option></select>
+      </label>
+      <p id="formatHint" hidden>All rich messages require formatting at both levels.</p>
+      <label id="rateRow" hidden><input type="checkbox" id="rateInherit"> Use each bot’s rate limit</label>
       <label>Units per minute
         <input id="limit" type="number" min="1" max="100000" required inputmode="numeric">
       </label>
@@ -120,6 +127,10 @@
       : credential ? "Each bot controls the allowed chats, including future additions."
       : "Allow every destination this bot can reach."
   }
+  function savedState(method) {
+    if (saved.methods.includes(method)) return "allow"
+    return !saved.deniedMethods || saved.deniedMethods.includes(method) ? "deny" : "inherit"
+  }
   async function load() {
     if (!miniApp.active) return
     el("title").textContent = "Permissions"
@@ -133,9 +144,26 @@
       if (!credential) el("inherit").remove()
       el("destinations").value = saved.destinations
       el("chats").value = saved.chats.join(", ")
-      el("limit").value = saved.limit
+      if (credential) {
+        el("methodHint").textContent = "Inherit follows future changes. Allow still requires bot approval. Deny always blocks the method."
+        el("rateRow").hidden = el("formatRow").hidden = el("formatHint").hidden = false
+        el("formatting").value = saved.formatting
+        el("rateInherit").checked = saved.limit === "inherit"
+        el("rateInherit").onchange = () => { el("limit").disabled = el("rateInherit").checked }
+        el("rateInherit").onchange()
+      }
+      el("limit").value = saved.limit === "inherit" ? "" : saved.limit
       data.availableMethods.forEach(method => {
         const label = document.createElement("label")
+        if (credential) {
+          const select = document.createElement("select")
+          select.dataset.method = method
+          for (const value of ["inherit", "allow", "deny"]) select.add(new Option(value[0].toUpperCase() + value.slice(1), value))
+          select.value = savedState(method)
+          label.append(method, select)
+          el("methods").append(label)
+          return
+        }
         const input = document.createElement("input")
         input.type = "checkbox"
         input.value = method
@@ -163,19 +191,25 @@
   el("edit").onsubmit = async event => {
     event.preventDefault()
     if (el("submit").disabled) return
-    const methods = Array.from(el("methods").querySelectorAll(":checked"), input => input.value)
+    const selects = [...el("methods").querySelectorAll("select")]
+    const selected = value => selects.filter(input => input.value === value).map(input => input.dataset.method)
+    const methods = credential ? selected("allow") : Array.from(el("methods").querySelectorAll(":checked"), input => input.value)
+    const exceptions = credential ? { formatting: el("formatting").value } : {}
+    if (credential && (saved.deniedMethods || selected("inherit").length)) exceptions.deniedMethods = selected("deny")
     const destinations = el("destinations").value
     const text = el("chats").value.trim()
     const chats = destinations === "allowlist" && text ? text.split(/[\s,]+/) : []
-    const limit = Number(el("limit").value)
+    const limit = credential && el("rateInherit").checked ? "inherit" : Number(el("limit").value)
     if (methods.length === saved.methods.length && methods.every(method => saved.methods.includes(method)) &&
+      exceptions.formatting === saved.formatting &&
+      selects.every(input => input.value === savedState(input.dataset.method)) &&
       destinations === saved.destinations && chats.join() === saved.chats.join() && limit === saved.limit) {
       el("notice").textContent = "No changes yet."
       return
     }
     el("submit").disabled = true
     try {
-      const data = await miniApp.post({ action:"review", methods, destinations, chats, limit })
+      const data = await miniApp.post({ action:"review", methods, destinations, chats, limit, ...exceptions })
       reviewId = data.reviewId
       el("changes").textContent = data.changes.join("\n")
       el("warnings").textContent = data.warnings.join("\n")

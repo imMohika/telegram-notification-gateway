@@ -1,7 +1,7 @@
 import { Clock, Effect, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import type { Target } from "../services/contracts.ts"
-import { Actor, Kind, Mode, PolicyJson, RelayAuth, invalid } from "../services/registry/schema.ts"
+import { Actor, BotPolicyJson, Kind, Mode, PolicyJson, RelayAuth, invalid } from "../services/registry/schema.ts"
 
 const Identity = {
   id: Schema.String,
@@ -15,7 +15,7 @@ const Bot = Schema.Struct({
   status: Schema.Literals(["active", "disabled", "retired"]),
   revision: Schema.Int,
   tokenRevision: Schema.Int,
-  policy: PolicyJson,
+  policy: BotPolicyJson,
 })
 const Candidate = Schema.Struct({
   ...Identity,

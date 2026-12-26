@@ -4,7 +4,7 @@ import { Clock, Effect, Option, Result, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { methods, Registry, type Method } from "../services/contracts.ts"
 import { MessageOwnership } from "../services/ownership.ts"
-import { evaluatePolicy, scopeDenial } from "../services/policy.ts"
+import { credentialLimit, evaluatePolicy, scopeDenial } from "../services/policy.ts"
 import { strictJson } from "../telegram/json.ts"
 import { preparePayload } from "../telegram/payload.ts"
 import { back, button, pageSize, pagination, prompt, status, type Render, type Step } from "./ui.ts"
@@ -78,7 +78,7 @@ export const simulate = Effect.fn("controller.simulate")(function* (
   if (Result.isFailure(decision)) {
     return (decision.failure.kind === "BadRequest" ? "Invalid request · " : "Denied · ") + decision.failure.reason
   }
-  if (parsed.units > Math.min(bot.policy.limit, grant?.limit ?? Infinity)) {
+  if (parsed.units > Math.min(bot.policy.limit, credentialLimit(grant) ?? Infinity)) {
     return "Denied · The album costs more than the entire per-minute allowance."
   }
   if (parsed.markup?.inline_keyboard.length) return "Method allowed. A configured callback destination is required." + conditional

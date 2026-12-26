@@ -160,6 +160,12 @@ A clean export of commit `2795628` passed `bun install --frozen-lockfile`, `bun 
 
 - [x] Verify `sendRichMessage` with grammY in all four credential configurations, [nested blocks, local denials and multipart retries](tests/rich-message.test.ts), content policies and keyboard ownership. Check HTTPS-only media, ordinary links, legacy policy decoding, template-only grants, OpenAPI validation and snapshot recovery.
 
+### Guided controller setup
+
+- [x] Use a local Telegram double and SQLite to verify first launch, secure enrollment with another pending submission, named user and group selection, Back, permission review and app key redemption with duplicate app names.
+- [x] Verify that cancellation sends nothing, confirmation sends one test, replay sends nothing, pausing an app blocks an already reviewed test, and navigation cannot extend a five-minute exchange.
+- [ ] Verify the four-step flow, native selection keyboards, secure form handoff and dashboard in a private Telegram client.
+
 ### Before deploying these changes
 
 - [ ] Rehearse the updated image and Caddy configuration in an isolated Docker deployment. Test the actual proxy chain from allowed and denied clients, plus a forged forwarding header. Docker was unavailable during this pass.

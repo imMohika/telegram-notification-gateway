@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Schema } from "effect"
 import { ChatIds, CredentialLabel, Rate } from "../services/contracts.ts"
-import { describeRules, intersectRules } from "../services/policy.ts"
+import { describeRules, intersectRules, methodState } from "../services/policy.ts"
 import type {
   BotRecord, ControllerTool, CredentialRecord, GatewayError, Policy, Registry, Secret, Settings, Target,
 } from "../services/contracts.ts"
@@ -29,14 +29,16 @@ export interface Widget {
 
 export type Picker =
   | { kind: "user"; cancel: Step; add: (userId: string) => Step }
-  | { kind: "chat"; cancel: Step; add: (chatId: string) => Step }
-  | { kind: "users"; cancel: Step; add: (users: string[]) => Step }
+  | { kind: "chat"; cancel: Step; add: (chatId: string, title?: string) => Step }
+  | { kind: "users"; cancel: Step; add: (users: string[], names: ReadonlyMap<string, string>) => Step }
   | { kind: "bot"; cancel: Step; review: (id: string) => Step }
 
 export interface Page {
   text: string
   rows: readonly (readonly Button[])[]
   widget?: Widget
+  widgetButton?: string
+  sensitive?: boolean
   code?: Secret
   miniApp?: { text: string; url: string }
   tool?: ControllerTool
@@ -74,7 +76,7 @@ export const prompt = (
   input: (value: string) => Step,
 ): Step => Effect.succeed({ text, rows: [[button("Cancel", cancel)]], input })
 
-export const pickChat = (cancel: Step, add: (chatId: string) => Step): Step => Effect.succeed({
+export const pickChat = (cancel: Step, add: (chatId: string, title?: string) => Step): Step => Effect.succeed({
   text: "Choose a group or channel to add to this draft. The sending bot still needs permission to post there.",
   rows: [],
   picker: { kind: "chat", cancel, add },
@@ -98,9 +100,13 @@ export function describe(policy: Policy) {
     : policy.chats.length === 0 ? "No destinations"
     : policy.chats.join(", ")
   return [
-    `Methods · ${policy.methods.join(", ") || "None"}`,
+    ...(policy.deniedMethods === undefined ? ["Methods · " + (policy.methods.join(", ") || "None")] : [
+      "Methods · Inherit from each bot",
+      ...(policy.methods.length ? ["Allow within bot policy · " + policy.methods.join(", ")] : []),
+      ...(policy.deniedMethods.length ? ["Deny · " + policy.deniedMethods.join(", ")] : []),
+    ]),
     `Destinations · ${chats}`,
-    `Limit · ${policy.limit} units/min`,
+    policy.limit === "inherit" ? "Limit · Inherit from each bot" : `Limit · ${policy.limit} units/min`,
     ...describeRules(policy),
   ].join("\n")
 }
@@ -110,10 +116,10 @@ export function effectivePolicy(bot: BotRecord, credential: Policy): Policy {
   const anyBot = allowed.destinations === "any"
   const narrowed = credential.destinations === "allowlist"
   return {
-    methods: allowed.methods.filter((method) => credential.methods.includes(method)),
+    methods: allowed.methods.filter((method) => methodState(credential, method) !== "deny"),
     destinations: anyBot && !narrowed ? "any" : "allowlist",
     chats: !narrowed ? allowed.chats : credential.chats.filter((id) => anyBot || allowed.chats.includes(id)),
-    limit: Math.min(allowed.limit, credential.limit),
+    limit: credential.limit === "inherit" ? allowed.limit : Math.min(allowed.limit, credential.limit),
     ...intersectRules(allowed, credential),
   }
 }

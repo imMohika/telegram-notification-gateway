@@ -136,7 +136,7 @@ Record message ownership after a successful `sendMessage`, `sendRichMessage`, `s
 
 - Check active status, expiry, method, destination and rate limits before dispatch. Recheck the credential and bot after a long upload. An in-flight request already sent to Telegram cannot be recalled.
 - Intersect the gateway's supported methods with the bot and credential grants. A credential can inherit bot restrictions or narrow them. Removing the last permitted destination from a restricted policy blocks every send.
-- Use explicit destination modes. `allowlist` starts empty and denies every destination until configured. `any` requires a deliberate admin action. A credential's `inherit` uses its bot's policy. Show effective access before activation.
+- Use explicit destination modes. `allowlist` starts empty and denies every destination until configured. `any` requires a deliberate admin action. New credentials inherit methods, destinations, content rules and the shared bot rate limit on each request. Evaluate shared keys against the selected bot. Explicit allows still require bot approval. Denials narrow the grant. Existing allowlists and numeric credential caps remain fixed until an owner confirms a change. Show effective access before activation.
 - Enforce independent limits per bot and per credential, plus a per-chat send limit. Use one atomic reservation across the applicable counters. A media group consumes one unit per item in every applicable window. Count `getMe`, `getUpdates` and `answerCallbackQuery` against request limits only. Do not charge denied requests to a credential's send quota.
 - Return a local 429 with the number of whole seconds the caller must wait, rounded up. If an album alone exceeds the entire quota, return 403. Waiting cannot make that request admissible. Telegram can also apply [its own limits](https://core.telegram.org/bots/faq#how-do-i-avoid-hitting-limits). A local limit never guarantees Telegram acceptance.
 
@@ -195,7 +195,7 @@ Owners configure one destination per bot and credential. A token-only relay has 
 
 Format controller replies and notices with Telegram entities. Allow copying ordinary text. Protect widgets and one-time exchanges, with separate copy buttons for codes and supported commands.
 
-Keep the private keyboard complete. Offer **Widget view** on Home, bot and credential screens, permission drafts, activity, reports and callback screens. `/widget` opens the dashboard directly. **Keyboard view** returns to the current page and draft. Use a standard keyboard when widget delivery or editing fails. The Mini App is optional. Keep the CLI exchange available for secret transfer.
+Keep the private keyboard complete. Open the optional dashboard through **Settings → Dashboard**. Offer **Widget view** on supported drafts. `/widget` opens the dashboard directly. **Keyboard view** returns to the current page and draft. Use a standard keyboard when widget delivery or editing fails. The Mini App is optional. Keep the CLI exchange available for secret transfer.
 
 Use private, unshared widgets. Treat widget queries as untrusted navigation and draft input. Bind each choice to the current actor, role, private chat, message and five-minute session. Rotate opaque choices on every update. Never expose credentials, exchange codes, endpoints, templates, message content or arbitrary HTML in widget data. Require a separate keyboard action for persistence, including subscriptions and confirmations.
 
@@ -206,10 +206,10 @@ A dedicated grammY bot uses [long polling](https://grammy.dev/guide/deployment-t
 
 | View | Actions |
 | --- | --- |
-| Home, opened by `/start` | Show service status, active bot and credential counts, today's sends and navigation. |
-| Managed bots | Add, inspect, replace the real token, suspend, reactivate or retire a bot. |
-| Relay allowlist | Review pending registrations, approve or deny, replace a token, change authentication mode and inspect bound keys. |
-| Credentials | Issue a relay key or virtual token, inspect bindings, edit limits and expiry, rotate, disable, re-enable or revoke. |
+| Home, opened by `/start` | A first-time owner can connect a bot or read setup help. Returning members see active counts, today’s sends and navigation. Surface issues and saved setup progress within the member’s scope. |
+| My bots | Add, inspect, replace the real token, suspend, reactivate or retire a bot. |
+| My bots, relay access | Review pending registrations, approve or deny, replace a token, change authentication mode and inspect bound keys. |
+| App access | Issue a relay key or virtual token, inspect bindings, edit limits and expiry, rotate, disable, re-enable or revoke. |
 | Permissions | Edit methods. Add groups, channels, private users and numeric IDs without dropping prior selections. Copy finite inherited lists when adding. Require explicit narrowing for unrestricted access. Support individual removal and list replacement. Show inherited restrictions and the effective policy. |
 | Activity and statistics | Filter recent outcomes by bot or credential. Show counts, failures, last use and request IDs. |
 | Reports | Review completed UTC days and weeks. Owners can subscribe to private daily or weekly summaries and incident alerts. |
@@ -221,7 +221,7 @@ Require a private chat and an allowlisted numeric user ID for every command, tex
 
 Define owners with `ADMIN_USER_IDS`, operators with `OPERATOR_USER_IDS`, and viewers with `VIEWER_USER_IDS`. Require at least one owner. Reject overlapping IDs. Owners alone can approve, grant, restore, revoke or broaden access. Operators can suspend a bot or disable a credential. Viewers have read-only access. Recheck the actor and role at the point of mutation. Removing an owner invalidates that owner's pending exchanges on restart.
 
-Owners can use a private Telegram keyboard to select a channel or group. Bind the selection to an unexpired request and require confirmation of the resulting policy. Selection does not grant the sending bot any Telegram rights. Keep manual numeric IDs available. The [simulator](./deploy/policies.md#simulate-a-request) reuses the request decoder and policy evaluator. Recheck current state and explain denials without a send, quota reservation or gateway activity record.
+Owners can use a private Telegram keyboard to select people, a channel or a group. Use shared names and titles as temporary draft hints. Only numeric IDs define access. Bind the selection to an unexpired request and require confirmation of the resulting policy. Selection does not grant the sending bot any Telegram rights. Keep manual numeric IDs available. The [simulator](./deploy/policies.md#simulate-a-request) reuses the request decoder and policy evaluator. Recheck current state and explain denials without a send, quota reservation or gateway activity record.
 
 The [usage reports](./deploy/controller.md#reports-and-alerts) count completed days and weeks in UTC. Persist per-owner choices and per-notice delivery markers. Keep notifications off until an owner opts in. Suppress duplicate incident notices for 15 minutes. Report imminent credential expiry once per UTC day. Never include notification text or tokens in summaries.
 
@@ -231,9 +231,9 @@ Owners can [create a new managed bot inside Telegram](./deploy/controller.md#reg
 
 Use dedicated HTTPS endpoints for secret transfer. The [Bun CLI](./README.md#use-the-bun-cli) supports enrollment, redemption, relay intake, webhook registration and a getMe check. It validates the HTTPS origin, refuses redirects, hides prompts and reserves an exclusive output file before redemption. All management decisions stay inside Telegram. No browser or web panel is required.
 
-1. The administrator selects Add bot and a mode. The controller issues a short-lived, single-use enrollment code bound to that action. The administrator passes it privately to the bot owner when necessary.
+1. The administrator starts setup and chooses an existing bot or relay. The controller issues a short-lived, single-use enrollment code bound to that action. The administrator passes it privately to the bot owner when necessary.
 2. The owner sends `POST /exchange/bots` with `Authorization: Bearer <code>` and JSON `{"token":"<real-token>"}`. Authenticate the code and validate the entire token before constructing a URL. Require a decimal bot ID, a colon and a nonempty URL-safe secret. Reject separators, query or fragment delimiters, percent escapes, control characters and surrounding whitespace. Use `getMe` once to verify the bot and reject the controller's identity. This controlled enrollment check is the only pre-approval Telegram lookup.
-3. Present the verified ID, username, requested mode and submission reference to the administrator. Keep the pending registration inactive. After verification retain only the relay fingerprint, or an encrypted managed token and a lookup fingerprint. Denial or expiry discards pending material.
+3. Use the server-issued exchange ID for the new pending submission or issued credential. This lets the controller reopen the exact record even if several submissions or identical labels exist. An ID alone never authorizes an exchange. Present the verified ID, username, requested mode and submission reference to the administrator. Keep the pending registration inactive. After verification retain only the relay fingerprint, or an encrypted managed token and a lookup fingerprint. Denial or expiry discards pending material.
 4. Approval applies to that exact candidate. A different relay token requires fresh approval even if the Telegram ID matches. Replacing a relay token invalidates its old bindings. Require explicit approval to rebind keys. Replacing a managed token for the same verified bot preserves its virtual credentials.
 5. For issuance, the administrator selects the credential type, bindings, permissions and expiry in the controller. The controller displays a single-use claim code. A recipient redeems it with `POST /exchange/credentials` and the code in a bearer header. Generate the secret at redemption. Return it once over HTTPS with `Cache-Control: no-store`. Store its fingerprint only.
 6. Rotation replaces the old credential atomically when the new one is claimed. A cancelled or expired claim leaves the original unchanged. Use immediate revocation for suspected compromise. Revocation is terminal. Disablement is reversible.
@@ -323,7 +323,7 @@ Run migrations before accepting requests. Provide process liveness and storage r
 | Upload capacity | 4 concurrent uploads, 40 parts per request |
 | Exchange admission | 60 attempts per minute across the process |
 | Upstream deadline | 15 seconds for text and identity, 90 seconds for media |
-| Local limits | 120 units per minute per bot, 30 per credential, 20 send units per minute per bot and chat |
+| Local limits | 120 units per minute per bot, optional additional credential cap, 20 send units per minute per bot and chat |
 | Callback buttons | 20,000 per destination, 200,000 total |
 | Callback events | 5,000 per destination, 50,000 total, 24-hour lifetime |
 | Concurrent polls / webhook workers | 128 / 4 |

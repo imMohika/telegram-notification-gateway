@@ -8,7 +8,7 @@ The gateway routes a button click to the caller that sent the keyboard. A caller
 
 1. An owner enables [Telegram intake](./intake.md) for the bot through the private controller.
 2. The owner grants the sending method and the numeric destination. Both bot and credential policies must allow the operation. Grant `getUpdates` for polling. Grant `answerCallbackQuery` for custom responses. Grant `editMessageReplyMarkup` or `editMessageText` for edits.
-3. Open **Credentials**, select the caller, then choose **Callback delivery** for the bot. For token-only relay, open the bot's **Callbacks** menu and choose **Delivery**.
+3. Open **App access**, select the caller, then choose **App settings → Callback delivery** for the bot. For token-only relay, open **Bot settings → Callbacks** and choose **Delivery**.
 4. Choose **Long polling** for an outbound-only backend or **Signed webhook** for a public HTTPS endpoint. If polling is missing, check the `getUpdates` grant on the bot and credential.
 5. Choose **Specific user IDs** to restrict clicks to a list of up to 100 numeric Telegram user IDs. Choose **Any Telegram user** only when appropriate. New buttons default to one use and a one-hour lifetime. A single-use button accepts the first eligible click across all users. Set a lifetime of 15 minutes, one hour, one day or seven days.
 6. Choose **Continue** and confirm. For webhook delivery, complete the [endpoint exchange](./push.md#register-the-endpoint).

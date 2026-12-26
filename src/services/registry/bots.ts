@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto"
 import { Clock, Effect, Redacted } from "effect"
 import type { BotRow, Records } from "../../database/records.ts"
 import { validToken } from "../../security/vault.ts"
@@ -34,7 +33,7 @@ export const botOperations = (
   const enroll = Effect.fn("Registry.enroll")(function* (code: ExchangeProof, token: Secret) {
     const raw = Redacted.value(token)
     if (!validToken(raw)) return yield* invalid()
-    const { actor, intent, actorRevision } = yield* exchange.consume(code, "enroll")
+    const { id, actor, intent, actorRevision } = yield* exchange.consume(code, "enroll")
     if (intent.op !== "enroll") return yield* unauthorized()
     if (raw.startsWith(vault.controllerId + ":")) return yield* invalid()
     const old = yield* replacement(intent)
@@ -42,7 +41,6 @@ export const botOperations = (
     if (identity.id === vault.controllerId || !raw.startsWith(identity.id + ":") ||
       (old && old.telegramId !== identity.id)) return yield* invalid()
 
-    const id = randomUUID()
     const fingerprint = vault.fingerprint("token", token)
     const ciphertext = intent.mode === "managed" ? yield* vault.encrypt(old?.id ?? id, token) : null
     yield* sql.withTransaction(Effect.gen(function* () {
@@ -136,7 +134,8 @@ export const botOperations = (
           updatedAt = ${now} WHERE id = ${id}`
         break
       case "botPolicy":
-        if (command.policy.destinations === "inherit") return yield* invalid()
+        if (command.policy.destinations === "inherit" || command.policy.limit === "inherit" ||
+          command.policy.deniedMethods !== undefined) return yield* invalid()
         yield* sql`UPDATE bots SET policy = ${JSON.stringify(command.policy)},
           revision = revision + 1, updatedAt = ${now} WHERE id = ${id}`
         break

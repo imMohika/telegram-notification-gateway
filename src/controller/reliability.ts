@@ -31,30 +31,67 @@ export const lockdown = Effect.fn("controller.lockdown")(function* (
   }
 })
 
+// Menu navigation refreshes the session timer, never the one-time exchange.
+export const exchangeOpen = (code: Secret) => Registry.use((registry) => registry.exchangeId(code)).pipe(
+  Effect.as(true),
+  Effect.catchTag("GatewayError", (error) =>
+    error.kind === "Unauthorized" ? Effect.succeed(false) : Effect.fail(error)),
+)
+
 export const credentialClaim = Effect.fnUntraced(function* (
-  code: Secret, next: Step, note: string, home?: Step,
+  code: Secret, next: Step, note: string, home?: Step, open?: (id: string) => Step,
 ): Render {
   const { publicOrigin } = yield* Settings
   const id = yield* (yield* Registry).exchangeId(code)
   const endpoint = (publicOrigin + "/exchange/credentials").replaceAll("'", "'\\''")
-  return {
-    code,
-    miniApp: { text: "🔑 Claim credential", url: publicOrigin + "/miniapp/claim/" + id },
-    text: [
-      "One-time credential claim",
-      `Redeem once within 5 minutes. Expires by ${timestamp((yield* Clock.currentTimeMillis) + 300_000)}. Keep the code private.`,
-      note,
-      "Tap Claim credential to reveal it once. Save it securely. Never paste it in chat.",
-      "For another recipient, share the code privately instead. They can run this in Bash and paste the code when prompted.",
-    ].join("\n\n"),
-    command: [
-      "(",
-      "  read -rsp 'Claim code: ' code &&",
-      `  curl -sS -X POST '${endpoint}' -H @- <<< "Authorization: Bearer $code"`,
-      ")",
-    ].join("\n"),
-    rows: [[button("View credentials", next)], ...(home ? [[button("Home", home)]] : [])],
-  }
+  const expires = timestamp((yield* Clock.currentTimeMillis) + 300_000)
+  const unavailable: Step = Effect.gen(function* () {
+    const { credentials } = yield* (yield* Registry).snapshot()
+    if (open && credentials.some((item) => item.id === id)) return yield* open(id)
+    return {
+      text: "This link expired or was used. Check app access before requesting another key.",
+      rows: [[button("View apps", next)]],
+    }
+  })
+  const cli: Step = Effect.gen(function* () {
+    if (!(yield* exchangeOpen(code))) return yield* unavailable
+    return {
+      code,
+      miniApp: { text: "🔑 Claim credential", url: publicOrigin + "/miniapp/claim/" + id },
+      text: [
+        "One-time credential claim",
+        `Redeem once within 5 minutes. Expires by ${expires}. Keep the code private.`,
+        note,
+        "Tap Claim credential to reveal it once. Save it securely. Never paste it in chat.",
+        "For another recipient, share the code privately instead. They can run this in Bash and paste the code when prompted.",
+      ].join("\n\n"),
+      command: [
+        "(",
+        "  read -rsp 'Claim code: ' code &&",
+        `  curl -sS -X POST '${endpoint}' -H @- <<< "Authorization: Bearer $code"`,
+        ")",
+      ].join("\n"),
+      rows: [[back(main)], [button("View apps", next)]],
+    }
+  })
+  const check: Step = Effect.gen(function* () {
+    if (!(yield* exchangeOpen(code))) return yield* unavailable
+    return { text: "The key has not been claimed yet. Open the secure form and save the key before continuing.", rows: [[back(main), button("View apps", next)]] }
+  })
+  const main: Step = Effect.gen(function* () {
+    if (!(yield* exchangeOpen(code))) return yield* unavailable
+    return {
+      sensitive: true,
+      miniApp: { text: "Get app key", url: publicOrigin + "/miniapp/claim/" + id },
+      text: ["Save your app key", "Open the secure form within five minutes. Copy the key or configuration before closing it. You can only reveal it once.", note].join("\n\n"),
+      rows: [
+        ...(open ? [[button("I saved the key", check)]] : []),
+        [button("Use CLI or share code", cli)],
+        [button("View apps", next), ...(home ? [button("Home", home)] : [])],
+      ],
+    }
+  })
+  return yield* main
 })
 
 const issue = Effect.fn("controller.rotate")(function* (

@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { CredentialLabel, GatewayError, Method, Policy, failures, defaultMethods } from "../contracts.ts"
+import { BotPolicy, CredentialLabel, GatewayError, Method, Policy, failures, defaultMethods } from "../contracts.ts"
 import type { SqlError } from "effect/sql/SqlError"
 
 export const invalid = () => new GatewayError({ kind: "BadRequest" })
@@ -13,7 +13,8 @@ export const protect = <A>(effect: Effect.Effect<A, GatewayError | SqlError | Sc
 
 const Positive = Schema.Int.check(Schema.isGreaterThan(0))
 export const PolicyJson = Schema.fromJsonString(Policy)
-export const initialPolicy: Policy = {
+export const BotPolicyJson = Schema.fromJsonString(BotPolicy)
+export const initialPolicy: typeof BotPolicy.Type = {
   methods: defaultMethods,
   destinations: "allowlist",
   chats: [],
@@ -31,7 +32,8 @@ const Targets = Schema.Array(Target).check(
 )
 const Grant = {
   bots: Targets,
-  policy: Policy.check(Schema.makeFilter((policy) => policy.templates === undefined)),
+  policy: Policy.check(Schema.makeFilter((policy) => policy.templates === undefined &&
+    !policy.deniedMethods?.some((method) => policy.methods.includes(method)))),
   expiresAt: Schema.NullOr(Positive),
 }
 const Enroll = Schema.Struct({
@@ -67,7 +69,7 @@ export const AdminRequest = Schema.Struct({
       target: Target,
     }),
     Schema.Struct({ op: Schema.Literal("auth"), target: Target, auth: RelayAuth }),
-    Schema.Struct({ op: Schema.Literal("botPolicy"), target: Target, policy: Policy }),
+    Schema.Struct({ op: Schema.Literal("botPolicy"), target: Target, policy: BotPolicy }),
     Schema.Struct({ op: Schema.Literal("credentialPolicy"), target: Target, ...Grant }),
   ]),
 })

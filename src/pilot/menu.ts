@@ -22,7 +22,7 @@ export const showHome = Effect.fn("pilot.controller.home")(function* (bot: Bot, 
       const message = keyboard(response.result)
       if (message._tag === "Some" && String(message.value.chat.id) === owner.userId) {
         const labels = message.value.reply_markup.inline_keyboard.flat().map((entry) => entry.text)
-        const home = ["Managed bots", "Relay allowlist", "Credentials", "Settings"].every((s) => labels.includes(s))
+        const home = labels.includes("Connect your first bot") || ["My bots", "App access", "Settings"].every((s) => labels.includes(s))
         if (method === "sendMessage" && home) shown = true
         if (method === "editMessageText" && shown) {
           if (labels.includes("‹ Back") && "text" in payload &&

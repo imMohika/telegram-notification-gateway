@@ -25,7 +25,7 @@ test("a controller draft configures templates and topic rules that take effect a
     let page = yield* screen(fx, home())
     const click = Effect.fnUntraced(function* (name: string) { page = yield* choose(fx, page, name) })
     const input = Effect.fnUntraced(function* (text: string) { page = yield* screen(fx, page.input!(text)) })
-    yield* click("Managed bots")
+    yield* click("My bots")
     yield* click("@test_103_bot · active")
     yield* click("Permissions")
     yield* click("Content rules")
@@ -107,9 +107,9 @@ test("token-only simulations recheck relay mode before reporting access", () =>
     const fx = yield* fixture
     yield* provision(fx)
     const bot = (yield* fx.registry.snapshot()).bots.find((row) => row.relayAuth === "token_only")!
-    const list = yield* choose(fx, yield* screen(fx, home()), "Relay allowlist")
+    const list = yield* choose(fx, yield* screen(fx, home()), "My bots")
     const detail = yield* choose(fx, list, "@test_101_bot · active")
-    const choices = yield* choose(fx, detail, "Simulate")
+    const choices = yield* choose(fx, detail, "Check permissions")
     const prompt = yield* choose(fx, choices, "sendMessage")
     const probe = screen(fx, prompt.input!(JSON.stringify({ chat_id: chat, text: "example" })))
     expect((yield* probe).text).toContain("Allowed by the current policy")

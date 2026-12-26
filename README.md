@@ -33,7 +33,7 @@ Send a [keyboard](./deploy/buttons.md#send-a-keyboard) with the existing notific
 - [Consumer integration](./deploy/developer.md) includes the [agent skill](./skills/telegram-notification-gateway/SKILL.md), [OpenAPI contract](./openapi.json), CI examples, local simulation, batches and incident updates.
 - [Local Telegram pilot](./deploy/pilot.md) runs a private test group, two temporary callback tunnels and a signed receiver. Use `bun run pilot preflight` to check connectivity without bot tokens.
 - [Telegram controller](./deploy/controller.md) covers owner, operator and viewer roles, private chat selection and native bot creation. Only configured accounts can open the controller. Owners grant access.
-- [Permissions and templates](./deploy/policies.md) covers topic, file and formatting restrictions. **Simulate** explains a decision without consuming quota or sending a message.
+- [Permissions and templates](./deploy/policies.md) covers topic, file and formatting restrictions. **Check permissions** explains a decision without consuming quota or sending a message.
 - [Delivery](./deploy/delivery.md) covers idempotency keys, encrypted receipts, optional queued text delivery and recovery. Existing clients remain synchronous by default.
 - [Reports and alerts](./deploy/controller.md#reports-and-alerts) covers UTC usage reports, incident notifications and expiry reminders. Subscriptions start off.
 
@@ -56,20 +56,20 @@ Run `bun start` or `bun run dev` after configuring the environment. The local li
 
 ### Register a bot
 
-For a new managed bot, owners can also use [Create with Telegram](./deploy/controller.md#register-a-managed-bot). For an existing bot, follow these steps.
+For a new managed bot, owners can also use [Create a new bot](./deploy/controller.md#register-a-managed-bot). For an existing bot, follow these steps.
 
 1. Send `/start` to the controller in a private chat from a configured owner account.
-2. Choose **Relay allowlist** or **Managed bots**. Select **Add bot**. Never paste real bot tokens in chat.
-3. Tap **Connect bot** and enter the token in the Mini App. Choose **Verify bot**. Alternatively, copy the one-time code and run `bun run tng enroll --origin https://telegram.example.com` with your own origin or use the HTTP exchange below.
-4. Select **Review registrations**. Inspect the verified bot username, ID and submission. Approve only the expected bot. Candidates expire after 15 minutes.
-5. Open **Permissions**. Use **Pick a chat**, **Pick users** or enter numeric **Chat IDs**. Selections accumulate until you remove or replace them. Set methods and limits. Review and confirm the changes. New bots start with an empty destination allowlist.
+2. Choose **Connect your first bot** or **Add a bot**. Select **Connect an existing bot** for managed access or **Advanced connection → Register a relay bot**. Never paste real bot tokens in chat.
+3. Tap **Connect securely** and enter the token in the Mini App. Choose **Verify bot**. Alternatively, select **Use CLI or share code**, copy the one-time code and run `bun run tng enroll --origin https://telegram.example.com` with your own origin or use the HTTP exchange below.
+4. Select **Review bot**. Inspect the verified bot username, ID and submission. Approve only the expected bot. Candidates expire after 15 minutes.
+5. After approval, use **Pick a chat**, **Pick users** or enter numeric **Chat IDs**. Selections accumulate until you remove or replace them. Choose **Continue**, then select what the bot can send. Use **Customize** for limits. Review and confirm the changes. New bots start with an empty destination allowlist.
 6. A new relay requires a key. Select **Allow token only** and confirm if all holders of the approved bot token should have access without a key.
 
 ### Issue or rotate a credential
 
-Open **Credentials**. Choose **New relay key** or **New virtual token**. Name the integration, select its bot bindings and set its limits, expiry and policy. Review the effective access. The bot's own policy caps every grant.
+Choose **Connect an app** during setup. From Home, open **App access** and choose **Connect an app** or **Connect relay app**. Name the integration, select its bot bindings and set its limits, expiry and policy. Review the effective access. The bot's own policy caps every grant.
 
-After confirmation, tap **Claim credential → Reveal credential** and save the token or relay key in the caller's secret store. The [Mini App](./deploy/controller.md#private-mini-app) also copies the API root and .env configuration. For someone else to claim the credential, give them the one-time code privately instead. They can use the CLI or HTTPS. Rotation keeps the old credential active until the replacement is claimed. Revoke immediately if you suspect compromise.
+After confirmation, tap **Get app key → Reveal credential** and save the token or relay key in the caller's secret store. The [Mini App](./deploy/controller.md#private-mini-app) also copies the API root and .env configuration. For someone else to claim the credential, give them the one-time code privately instead. They can use the CLI or HTTPS. Use **App settings → Replace access key** to rotate. Rotation keeps the old credential active until the replacement is claimed. Revoke immediately if you suspect compromise.
 
 ### Use the Bun CLI
 

@@ -66,7 +66,7 @@ export const menuPilot = Effect.fn("pilot.menu")(function* (root: string, contro
     const settings = isolated(controller, owner.userId, join(directory, "gateway.sqlite"), "https://pilot.invalid")
     yield* Effect.gen(function* () {
       const navigation = yield* startController(owner)
-      yield* Console.log("Open Settings, then tap Back in the private controller chat.")
+      yield* Console.log("Open Settings in the private controller chat. On first use, open How it works first. Tap Back to return home.")
       yield* navigation.pipe(Effect.timeoutOrElse({ duration: "5 minutes", orElse: () => Effect.fail(fail("Expired")) }))
       yield* Console.log("Private navigation passed. Telegram confirmed Settings and the return to Home.")
     }).pipe(Effect.scoped, Effect.provide(ServicesLive.pipe(Layer.provideMerge(settings))))

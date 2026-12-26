@@ -1,14 +1,14 @@
 import { Clock, Effect, Option, Schema } from "effect"
 import { SqlClient } from "effect/sql"
-import { CredentialLabel, defaultMethods, GatewayError, Policy, Registry } from "../services/contracts.ts"
-import { describeRules } from "../services/policy.ts"
+import { CredentialLabel, defaultMethods, GatewayError, methods as allMethods, Policy, Registry } from "../services/contracts.ts"
+import { describeRules, methodState } from "../services/policy.ts"
 import { Actor, protect } from "../services/registry/schema.ts"
 import { TemplateNames } from "../services/rules.ts"
 import { back, button, confirm, Operator, pageSize, pagination, prompt, timestamp, validLabel, type Render, type Step } from "./ui.ts"
 
 // A portable preset never includes destinations, bot template bodies or bindings.
-const { methods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, templateNames } = Policy.fields
-const Portable = Schema.Struct({ methods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, templateNames })
+const { methods, deniedMethods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, templateNames } = Policy.fields
+const Portable = Schema.Struct({ methods, deniedMethods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, templateNames })
 type Portable = typeof Portable.Type
 const portable = Schema.decodeUnknownSync(Portable)
 const Revisions = Schema.Array(Schema.Struct({
@@ -70,8 +70,9 @@ const save = Effect.fn("controller.savePreset")(function* (
 const names = (values: readonly string[]) => values.join(", ") || "None"
 function summarize(policy: Portable) {
   return [
-    "Methods · " + names(policy.methods),
-    "Limit · " + policy.limit + " units/min",
+    (policy.deniedMethods ? "Explicit allows · " : "Methods · ") + names(policy.methods),
+    ...(policy.deniedMethods ? ["Inherit unlisted methods", "Deny · " + names(policy.deniedMethods)] : []),
+    policy.limit === "inherit" ? "Limit · Inherit" : "Limit · " + policy.limit + " units/min",
     ...describeRules({ ...policy, destinations: "inherit", chats: [] }),
   ]
 }
@@ -79,10 +80,16 @@ function summarize(policy: Portable) {
 export function compare(before: Portable, after: Portable) {
   const original = summarize(before).slice(1)
   const updated = summarize(after).slice(1)
+  const changes = allMethods.filter((method) => methodState(before, method) !== methodState(after, method))
+  const methodChanges = before.deniedMethods || after.deniedMethods
+    ? changes.map((method) => method + " · " + methodState(before, method) + " → " + methodState(after, method))
+    : [
+      "Added methods · " + names(after.methods.filter((method) => !before.methods.includes(method))),
+      "Removed methods · " + names(before.methods.filter((method) => !after.methods.includes(method))),
+      "Unchanged methods · " + names(after.methods.filter((method) => before.methods.includes(method))),
+    ]
   return [
-    "Added methods · " + names(after.methods.filter((method) => !before.methods.includes(method))),
-    "Removed methods · " + names(before.methods.filter((method) => !after.methods.includes(method))),
-    "Unchanged methods · " + names(after.methods.filter((method) => before.methods.includes(method))),
+    ...methodChanges,
     ...original.filter((line) => !updated.includes(line)).map((line) => "Removed · " + line),
     ...updated.map((line) => (original.includes(line) ? "Unchanged · " : "Added · ") + line),
   ].join("\n")
@@ -153,15 +160,16 @@ export const presets = Effect.fn("controller.presets")(function* (policy: Policy
   const cancel = update(policy)
   const here = presets(policy, update)
   const value = portable(policy)
+  const { deniedMethods: _, ...fixed } = value
   const rows = builtins.map(([label, methods]) => [
-    button(label, preview(label, policy, { ...value, methods }, update, here)),
+    button(label, preview(label, policy, { ...fixed, methods }, update, here)),
   ])
   rows.push([button("Template-only messages", prompt(
     "Send up to eight approved template names, separated by spaces. Missing definitions block sending. Free text and custom buttons will be blocked.",
     here, (input) => {
       const templateNames = input.split(/[\s,]+/)
       return validNames(templateNames) ? preview("Template-only messages", policy,
-        { ...value, methods: textMethods, templateNames }, update, here)
+        { ...fixed, methods: textMethods, templateNames }, update, here)
         : Effect.succeed({ text: "Invalid template names. Your draft is unchanged.", rows: [[back(here)]] })
     },
   ))])
