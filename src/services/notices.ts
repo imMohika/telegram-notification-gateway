@@ -8,8 +8,8 @@ export const sendNotices = Effect.gen(function* () {
   const settings = yield* Settings
   const notices = yield* reports.due
   for (const { actor, kind, text } of notices) {
-    if (!settings.admins.has(actor)) continue
-    const prefs = yield* reports.settings(actor)
+    const prefs = yield* reports.settings(actor).pipe(Effect.orElseSucceed(() => null))
+    if (!prefs) continue
     if (!prefs[kind === "expiry" ? "alerts" : kind]) continue
     const body = JSON.stringify({
       chat_id: actor, text, protect_content: true,

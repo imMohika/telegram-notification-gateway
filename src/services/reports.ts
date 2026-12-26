@@ -2,7 +2,7 @@ import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { GatewayError, Settings, type Result } from "./contracts.ts"
 import { protect } from "./registry/schema.ts"
-import { roleFor } from "./roles.ts"
+import { lookupMember, requireOwner } from "./members.ts"
 
 const minute = 60_000
 const windowMs = 15 * minute
@@ -18,7 +18,17 @@ const periodStart = (now: number, period: Period) => {
 }
 const date = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms)).slice(0, 10)
 const Flag = Schema.Literals([0, 1])
+const Hour = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 }))
+const Filters = Schema.Struct({
+  categories: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 15 })),
+  severity: Schema.Literals([0, 1, 2]),
+  quietStart: Hour,
+  quietEnd: Hour,
+})
+export type Filters = typeof Filters.Type
+const defaults: Filters = { categories: 15, severity: 0, quietStart: 0, quietEnd: 0 }
 const Preferences = Schema.Struct({
+  ...Filters.fields,
   actor: Schema.String,
   revision: Schema.Int,
   daily: Flag,
@@ -37,6 +47,7 @@ const forbidden = () => new GatewayError({ kind: "Forbidden" })
 export class Reports extends Context.Service<Reports, {
   summary: (actor: string, period: Period) => Result<string>
   settings: (actor: string) => Result<Preferences>
+  filter: (actor: string, revision: number, filters: Filters) => Result<void>
   toggle: (actor: string, revision: number, option: Subscription) => Result<void>
   refusal: Effect.Effect<void>
   due: Result<readonly Notice[]>
@@ -45,7 +56,6 @@ export class Reports extends Context.Service<Reports, {
 export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const settings = yield* Settings
-  const owner = (actor: string) => settings.admins.has(actor)
   // The only anonymous telemetry retained here is one count per minute.
   const refused = new Map<number, number>()
   const sweep = (now: number) => {
@@ -59,14 +69,14 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
   })
 
   const preferencesFor = Effect.fnUntraced(function* (actor: string): Effect.fn.Return<Preferences, GatewayError> {
-    if (!owner(actor)) return yield* forbidden()
+    yield* requireOwner(sql, settings, actor)
     const [saved] = yield* sql`SELECT * FROM subscriptions WHERE actor = ${actor}`
       .pipe(Effect.flatMap(preferences), protect)
-    return saved ?? { actor, daily: 0, weekly: 0, alerts: 0, revision: 0 }
+    return saved ?? { ...defaults, actor, daily: 0, weekly: 0, alerts: 0, revision: 0 }
   })
 
   const toggle = Effect.fn("Reports.toggle")(function* (actor: string, revision: number, option: Subscription) {
-    if (!owner(actor) || !options.includes(option)) return yield* forbidden()
+    if (!options.includes(option)) return yield* forbidden()
     const previous = yield* preferencesFor(actor)
     if (previous.revision !== revision) return yield* forbidden()
     const next = { ...previous, [option]: 1 - previous[option], revision: revision + 1 }
@@ -82,6 +92,18 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
     }
     yield* sql`INSERT INTO audit (at, actor, action, target, changes)
       VALUES (${now}, ${actor}, 'subscription', ${option}, ${JSON.stringify({ enabled: Boolean(next[option]) })})`
+  }, sql.withTransaction, protect)
+
+  const filter = Effect.fn("Reports.filter")(function* (actor: string, revision: number, input: Filters) {
+    const current = yield* preferencesFor(actor)
+    if (revision !== current.revision) return yield* forbidden()
+    const value = yield* Schema.decodeUnknownEffect(Filters)(input).pipe(Effect.mapError(forbidden))
+    const row = { ...current, ...value, revision: revision + 1 }
+    yield* sql`INSERT INTO subscriptions ${sql.insert(row)}
+      ON CONFLICT (actor) DO UPDATE SET categories = excluded.categories, severity = excluded.severity,
+      quietStart = excluded.quietStart, quietEnd = excluded.quietEnd, revision = excluded.revision`
+    yield* sql`INSERT INTO audit (at,actor,action,target,changes)
+      VALUES (${yield* Clock.currentTimeMillis},${actor},'subscription.filters',${actor},${JSON.stringify(value)})`
   }, sql.withTransaction, protect)
 
   const totals = Effect.fnUntraced(function* (start: number, end: number) {
@@ -123,7 +145,8 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
   }, protect)
 
   const summary = Effect.fn("Reports.summary")(function* (actor: string, period: Period) {
-    if (!roleFor(settings, actor)) return yield* forbidden()
+    const user = yield* lookupMember(sql, settings, actor)
+    if (!user || user.botIds) return yield* forbidden()
     const end = periodStart(yield* Clock.currentTimeMillis, period)
     return yield* format(period, end - periods[period], end)
   })
@@ -137,44 +160,67 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
     if (!subscribers.length) return notices
     const now = yield* Clock.currentTimeMillis
     sweep(now)
-    const claim = Effect.fnUntraced(function* (actor: string, kind: Notice["kind"], slot: number) {
-      const delay = kind === "alerts" ? windowMs : 1
+    const claim = Effect.fnUntraced(function* (actor: string, kind: string, slot: number) {
+      const delay = kind.startsWith("alerts") ? windowMs : 1
       const rows = yield* sql`INSERT INTO notice_history (actor, kind, slot) VALUES (${actor}, ${kind}, ${slot})
         ON CONFLICT (actor, kind) DO UPDATE SET slot = excluded.slot
         WHERE notice_history.slot <= excluded.slot - ${delay} RETURNING slot`
       return rows.length > 0
     })
-    let alertText = ""
+    const warnings: { mask: number; line: string }[] = []
     let expiryText = ""
-    if (subscribers.some((p) => p.alerts && owner(p.actor))) {
+    if (subscribers.some((p) => p.alerts)) {
       const t = yield* totals(now - windowMs + 1, now + 1)
       const denied = t.denied + [...refused.values()].reduce((sum, n) => sum + n, 0)
-      const reasons = [
-        denied >= 5 && `${denied} denied requests`,
-        t.throttled >= 3 && `${t.throttled} rate limits`,
-        t.failures >= 3 && `${t.failures} failures`,
-        t.uncertain > 0 && `${t.uncertain} unknown delivery outcomes`,
-      ].filter(Boolean)
-      if (reasons.length) alertText = "Gateway alert · last 15 minutes\n" + reasons.join("\n") +
-        "\nCheck Activity and the sanitized logs."
+      if (denied >= 5) warnings.push({ mask: 1, line: denied + " denied requests" })
+      if (t.throttled >= 3) warnings.push({ mask: 1, line: t.throttled + " rate limits" })
+      if (t.failures >= 3) warnings.push({ mask: 2, line: t.failures + " failures" })
+      if (t.uncertain) warnings.push({ mask: 2, line: t.uncertain + " unknown delivery outcomes" })
       const expiring = yield* sql<{ id: string; label: string; total: number }>`
         SELECT id, label, count(*) OVER () AS total FROM credentials WHERE status = 'active'
         AND expiresAt > ${now} AND expiresAt <= ${now + 3 * day} ORDER BY expiresAt, id LIMIT 8`
       if (expiring[0]) expiryText = `Credentials expiring in the next 72 hours · ${expiring[0].total}\n` +
         expiring.map((row) => row.label + " · " + row.id.slice(0, 8)).join("\n") + "\nReview Credentials before rotation."
     }
+    const recent = yield* sql<{ kind: string; id: string; botId: string | null; n: number }>`
+      SELECT kind,id,botId,count(*) AS n,max(at) FROM incidents
+      WHERE at > ${now - windowMs} AND at <= ${now} GROUP BY kind`
+    const [reference] = yield* sql<{ requestId: string }>`SELECT requestId FROM activity
+      WHERE at > ${now - windowMs} AND at <= ${now} AND outcome IN ('denied','failed','rejected','unknown')
+      ORDER BY at DESC LIMIT 1`
+    const hour = Math.floor(now / 3600000) % 24
     for (const p of subscribers) {
-      if (!owner(p.actor)) continue
+      if ((yield* lookupMember(sql, settings, p.actor))?.role !== "owner") continue
       for (const period of ["daily", "weekly"] as const) {
         const end = periodStart(now, period)
         if (p[period] && (yield* claim(p.actor, period, end))) {
           notices.push({ actor: p.actor, kind: period, text: yield* format(period, end - periods[period], end) })
         }
       }
-      if (p.alerts && alertText && (yield* claim(p.actor, "alerts", now))) {
-        notices.push({ actor: p.actor, kind: "alerts", text: alertText })
+      if (!p.alerts) continue
+      const quiet = p.quietStart <= p.quietEnd
+        ? hour >= p.quietStart && hour < p.quietEnd : hour >= p.quietStart || hour < p.quietEnd
+      for (const row of recent) {
+        const critical = row.kind === "backup_failed" || row.kind === "bot_disconnected"
+        const credential = row.kind === "credential_rotated" || row.kind === "replacement_used"
+        const category = credential ? 4 : row.kind === "backup_failed" ? 8 : 2
+        if (!(p.categories & category) || (!critical && (quiet || p.severity > (credential ? 0 : 1)))) continue
+        if (!(yield* claim(p.actor, "alerts." + row.kind, now))) continue
+        const action = credential ? "Review Credentials and confirm the replacement."
+          : row.kind === "backup_failed" ? "Check backup storage and the service logs." : "Open bot Diagnostics and review callback delivery."
+        notices.push({ actor: p.actor, kind: "alerts", text: [
+          (critical ? "Critical · " : "") + row.kind.replaceAll("_", " ") + " × " + row.n,
+          row.botId && "Bot · " + row.botId, "Reference · " + row.id, action,
+        ].filter(Boolean).join("\n") })
       }
-      if (p.alerts && expiryText && (yield* claim(p.actor, "expiry", periodStart(now, "daily")))) {
+      if (quiet || p.severity === 2) continue
+      const lines = warnings.filter((item) => item.mask & p.categories).map((item) => item.line)
+      if (lines.length && (yield* claim(p.actor, "alerts", now))) {
+        const text = ["Gateway alert · last 15 minutes", ...lines,
+          reference && "Latest incident · " + reference.requestId, "Check Activity and the sanitized logs."].filter(Boolean).join("\n")
+        notices.push({ actor: p.actor, kind: "alerts", text })
+      }
+      if ((p.categories & 4) && expiryText && (yield* claim(p.actor, "expiry", periodStart(now, "daily")))) {
         notices.push({ actor: p.actor, kind: "expiry", text: expiryText })
       }
     }
@@ -182,6 +228,7 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
   }).pipe(sql.withTransaction, protect)
 
   // A removed owner's old subscriptions must not reactivate on later promotion.
-  yield* sql`DELETE FROM subscriptions WHERE actor NOT IN ${sql.in([...settings.admins])}`.pipe(protect)
-  return Reports.of({ summary, settings: preferencesFor, toggle, refusal, due })
+  yield* sql`DELETE FROM subscriptions WHERE actor NOT IN ${sql.in([...settings.admins])}
+    AND actor NOT IN (SELECT id FROM members WHERE role = 'owner' AND status = 'active')`.pipe(protect)
+  return Reports.of({ summary, settings: preferencesFor, filter, toggle, refusal, due })
 }))

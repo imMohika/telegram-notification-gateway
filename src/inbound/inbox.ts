@@ -1,3 +1,4 @@
+import { incident } from "../services/incidents.ts"
 import { Clock, Context, Effect, Layer, Redacted, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { Registry, Vault, type Access, type Auth, type Payload, type Result } from "../services/contracts.ts"
@@ -124,8 +125,12 @@ export const InboxLive = Layer.effect(Inbox, Effect.gen(function* () {
     job: Pick<PushJob, "id" | "attempts">, result: PushCompletion,
   ) {
     const state = result.state === "retry" ? "ready" : result.state
-    yield* sql`UPDATE callback_events SET state = ${state}, status = ${result.status}, nextAt = ${result.nextAt ?? 0}
-      WHERE id = ${job.id} AND attempts = ${job.attempts} AND state = 'sending'`
+    const [updated] = yield* sql<{ channel: string }>`UPDATE callback_events SET state = ${state}, status = ${result.status}, nextAt = ${result.nextAt ?? 0}
+      WHERE id = ${job.id} AND attempts = ${job.attempts} AND state = 'sending' RETURNING channel`
+    if (updated && state !== "delivered") {
+      const [row] = yield* sql<{ botId: string; owner: string }>`SELECT botId,owner FROM callback_channels WHERE id = ${updated.channel}`
+      if (row) yield* incident(sql, "webhook_failed", row.botId, row.owner || null)
+    }
   }, protect)
 
   const takePush = Effect.fn("Inbox.takePush")(function* () {

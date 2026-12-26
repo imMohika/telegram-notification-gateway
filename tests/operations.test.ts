@@ -1,3 +1,4 @@
+import { incident } from "../src/services/incidents.ts"
 import { expect, test } from "bun:test"
 import { SqliteClient } from "@effect/sql-sqlite-bun"
 import { Clock, Effect, Layer, Redacted } from "effect"
@@ -157,4 +158,28 @@ test("a replacement token cannot edit the previous token-only relay's messages, 
     yield* rejects(ownership.check(owner, "-123", 23), "Forbidden")
     yield* ownership.record({ ...owner, tokenRevision: 2 }, { ...message, message_id: 24 })
     expect(yield* ownership.check(owner, "-123", 24)).toBeNull()
+  }).pipe(Effect.provide(ops()), Effect.provide(TestClock.layer()))))
+
+test("owner incident preferences filter categories, quiet hours, severity and rolling duplicates", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const reports = yield* Reports
+    const sql = yield* SqlClient.SqlClient
+    yield* reports.toggle(actor, 0, "alerts")
+    const filters = { categories: 15, severity: 0, quietStart: 22, quietEnd: 7 } as const
+    yield* reports.filter(actor, 1, filters)
+    yield* rejects(reports.filter(actor, 1, filters), "Forbidden")
+    yield* incident(sql, "webhook_failed", null, null)
+    yield* incident(sql, "backup_failed", null, null, "snapshot")
+    yield* incident(sql, "backup_failed", null, null, "snapshot")
+    const first = yield* reports.due
+    expect(first).toHaveLength(1)
+    expect(first[0]?.text).toContain("backup failed × 2")
+    expect(first[0]?.text).toContain("Reference")
+    expect(yield* reports.due).toBeEmpty()
+    yield* reports.filter(actor, 2, { ...filters, quietStart: 7, severity: 2 })
+    expect(yield* reports.due).toBeEmpty()
+    yield* reports.filter(actor, 3, { ...filters, quietStart: 7, categories: 1 })
+    expect(yield* reports.due).toBeEmpty()
+    yield* reports.filter(actor, 4, { ...filters, quietStart: 7, categories: 2 })
+    expect((yield* reports.due)[0]?.text).toContain("webhook failed")
   }).pipe(Effect.provide(ops()), Effect.provide(TestClock.layer()))))

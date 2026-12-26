@@ -1,3 +1,4 @@
+import { incident } from "../incidents.ts"
 import { lookupMember, Reader } from "../members.ts"
 import { GatewayError, type Settings } from "../contracts.ts"
 import { Clock, Effect, Schema } from "effect"
@@ -51,12 +52,11 @@ export const activity = (db: Records, settings: Settings["Service"]) => {
   }, sql.withTransaction, protect)
 
   const history = Effect.fn("Registry.history")(function* (query: HistoryQuery) {
-    const { offset, limit, credentialId, botId } = yield* Schema.decodeUnknownEffect(History)(query).pipe(
+    const { offset, limit, credentialId, botId, outcome } = yield* Schema.decodeUnknownEffect(History)(query).pipe(
       Effect.mapError(invalid),
     )
     const ids = yield* scope
     const now = yield* Clock.currentTimeMillis
-    const outcome = query.outcome
     return yield* sql`SELECT * FROM activity WHERE 1
       ${ids ? sql`AND botId IN ${sql.in(ids)}` : sql``}
       ${outcome ? sql`AND at >= ${Math.floor(now / day) * day} AND at <= ${now}` : sql``}
@@ -82,6 +82,9 @@ export const activity = (db: Records, settings: Settings["Service"]) => {
   const record = Effect.fn("Registry.record")(function* (entry: Activity) {
     const row = yield* Schema.decodeUnknownEffect(Entry)(entry).pipe(Effect.mapError(invalid))
     yield* sql`INSERT INTO activity ${sql.insert(row)}`
+    if (row.botId && row.outcome === "rejected" && row.status === 401) {
+      yield* incident(sql, "bot_disconnected", row.botId, row.credentialId)
+    }
     if (row.credentialId && row.outcome !== "denied") {
       yield* sql`UPDATE credentials SET lastUsed = ${row.at}
         WHERE id = ${row.credentialId} AND (lastUsed IS NULL OR lastUsed < ${row.at})`
