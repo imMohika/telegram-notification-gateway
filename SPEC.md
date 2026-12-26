@@ -1,0 +1,268 @@
+# Telegram Notification Gateway specification
+
+**Release target** — v1 · **Status** — Approved product scope, pre-implementation
+
+This document defines the intended behavior. [CHECKLIST.md](./CHECKLIST.md) tracks delivery. Examples use synthetic placeholders. Values marked **proposed** are implementation defaults that can change without altering the three client contracts.
+
+## 1. Executive summary
+
+### Problem
+
+Some notification helpers can reach an operator's server but cannot reach Telegram. Other callers need permission to send through the operator's bot without gaining control of it.
+
+### Solution
+
+Run one Telegram-compatible gateway on a host with access to Telegram. Accept approved caller-owned bot tokens in relay mode. Exchange revocable virtual tokens for managed bot credentials in managed mode. Use a dedicated Telegram controller bot for administration.
+
+### Release criteria
+
+1. Both grammY and python-telegram-bot complete startup, a text send and a document upload in all three client modes against a local Telegram double.
+2. Every denied gateway request in the acceptance suite produces zero upstream calls. Each permitted send produces at most one outbound attempt.
+3. Successful sends, Telegram errors and flood limits preserve the upstream HTTP status and Bot API result, including message IDs and `parameters.retry_after`.
+4. Credential revocation and bot suspension affect the next authorization decision, including after a restart.
+5. Automated scans find zero seeded secrets, message contents or attachments in operational logs, traces, audit records and temporary files left after a request.
+
+## 2. User experience and functionality
+
+### User stories
+
+**R1 · Relay operator.** As the owner of a notification helper on a restricted network, I want to change only its API root so that I can keep its existing Telegram integration.
+
+- An administrator approves my exact Telegram bot token. The gateway accepts only the approved token.
+- An unregistered token, a replaced token and a disabled bot all fail locally.
+- If my bot requires a relay key, I can put that key in the API root or send it in a bearer header.
+
+**R2 · Shared bot owner.** As a bot owner, I want to issue a separate credential to each caller so that I can grant and withdraw access independently.
+
+- A caller uses a virtual token with a standard Telegram SDK. The gateway never returns the real token.
+- I can restrict a caller to specific methods and destinations, set an expiry, limit usage and revoke access.
+- A caller cannot broaden the bot's permissions. Revoking one credential leaves unrelated credentials intact.
+
+**R3 · Administrator.** As an administrator, I want to manage the service in a private Telegram chat so that I need no web panel.
+
+- I can approve registrations, manage credentials, configure permissions and view activity through inline menus.
+- The controller checks my numeric Telegram user ID and private chat on every interaction.
+- Changes survive a restart. A stale button cannot override a newer decision.
+
+**R4 · Operator.** As the person running the gateway, I want to distinguish access denials, Telegram failures and uncertain delivery so that I can investigate incidents without exposing notification content.
+
+- Activity shows timing, method, bot, credential when applicable, outcome and a request ID.
+- A timeout after dispatch records an unknown outcome. The gateway never resends that notification automatically.
+
+### Scope boundaries
+
+The service supports outbound notifications. It does not expose arbitrary Telegram methods, downloads, bot updates, webhooks, a general HTTP proxy, a web panel or other messaging providers. Queueing, durable retries, templates, paid broadcasts, billing, distributed workers and an analytics dashboard are outside v1.
+
+### Client contract
+
+The gateway follows [Telegram's request format](https://core.telegram.org/bots/api#making-requests) for the subset below. Let `G` be the gateway origin, for example `https://telegram.example.com`. Placeholders in angle brackets stand for single path segments.
+
+| Mode | Request path relative to G | Credential checks |
+| --- | --- | --- |
+| Token-only relay | `/bot<real-token>/<method>` | Exact active relay fingerprint. The bot explicitly permits token-only access. |
+| Keyed relay | `/r/<relay-key>/bot<real-token>/<method>` | Active relay registration plus an active key bound to that approved token. |
+| Keyed relay with header | `/bot<real-token>/<method>` | Same checks. Use `Authorization: Bearer <relay-key>`. |
+| Managed | `/bot<virtual-token>/<method>` | Active virtual credential bound to one active managed bot. |
+
+A keyed relay can keep the helper's code unchanged by using `G/r/<relay-key>` as its API root. Prefer a header where the helper supports one. Both path forms can expose credentials to client and proxy logs.
+
+| SDK | Plain or managed | Keyed relay with the key in the root |
+| --- | --- | --- |
+| [grammY](https://grammy.dev/ref/core/apiclientoptions) | `apiRoot = G` | `apiRoot = G + "/r/<relay-key>"` |
+| [python-telegram-bot](https://docs.python-telegram-bot.org/en/stable/telegram.bot.html) | `base_url = G + "/bot"` | `base_url = G + "/r/<relay-key>/bot"` |
+
+Example request for a caller with a virtual token.
+
+```http
+POST /bot<virtual-token>/sendMessage HTTP/1.1
+Host: telegram.example.com
+Content-Type: application/json
+
+{"chat_id":"-1001234567890","text":"Backup completed."}
+```
+
+#### Authentication rules
+
+- Match full keyed fingerprints. A bot ID, username or token prefix never authenticates the caller.
+- Keep the controller's identity separate. Reject its token and all real managed tokens on public gateway routes. A Telegram bot identity may have only one active registration mode.
+- A relay registration has an explicit `token_only` or `key_required` setting. Default new relay registrations to `key_required` until an administrator chooses otherwise. Show a warning before switching to token-only access.
+- A relay key may bind to several explicitly approved relay registrations. A virtual token binds to exactly one managed bot. Reject credentials of the wrong kind.
+- Take the key from one source only. Reject duplicate headers, simultaneous path and header keys, and unexpected keys in managed or token-only mode. Never retry authentication under a different mode.
+- If the caller has only the real relay token, activity and limits apply to the bot. Independent caller attribution and revocation require separate keys.
+- An operator who holds a real relay token can use Telegram directly wherever it is reachable. Gateway policies govern traffic through this service only.
+
+#### Methods and payloads
+
+| Telegram method | Initial policy | Required checks |
+| --- | --- | --- |
+| `getMe` | Enabled | Authenticate and apply method and rate rules. No destination required. |
+| `sendMessage` | Enabled | Validate the destination and text. Support formatting, entities, link preview options and silent delivery. |
+| `sendPhoto`, `sendDocument` | Enabled | Validate the destination, media reference or upload, caption and formatting. |
+| `sendMediaGroup` | Enabled | Validate the destination, every media entry and all attachment references together. |
+| `editMessageText` | Explicit opt-in | Require an approved chat and message ID. Reject inline edits. Warn that Telegram may allow editing other messages sent by this bot. |
+| All other methods | Denied | Includes `deleteMessage`, `getUpdates`, `setWebhook`, `deleteWebhook` and bot management. |
+
+An enabled method still needs policy approval. Keep an explicit, tested parameter schema per method. Reject unsupported fields. Treat disabled or unknown methods as local denials even if Telegram adds them later.
+
+1. Accept GET with query parameters and POST with query parameters, JSON, URL-encoded forms or multipart form data. Permit an empty request for `getMe`. Reject GET bodies and unsupported content types.
+2. Match allowed methods case-insensitively. Forward the canonical method name. Reject malformed or ambiguous paths, encoded separators and extra path segments.
+3. Parse all parameter sources before forwarding. Reject duplicate field names, including JSON object keys, repeated form fields and values supplied through both query and body. Reject invalid JSON inside structured form fields.
+4. Require an explicit `chat_id` on every send or edit. Normalize integer IDs and decimal strings to the same exact signed decimal ID. Reject unsafe numeric values, fractions and malformed IDs. Restricted policies accept numeric IDs only. Allow `@username` only when all effective destination policies permit any chat.
+5. Limit requests to the selected bot and destination. Reject alternate senders, business connections, paid sending, ephemeral targets, cross-chat replies and inline message targets. Check nested options as well as top-level fields.
+6. Support Telegram file IDs, HTTPS media URLs and uploads for the relevant methods. Only Telegram may fetch a media URL. Match `attach://` references to unique uploaded parts. Reject missing, duplicate, unused or oversized parts. Bound memory and spool larger parts to private temporary storage. Clean up on success, denial, cancellation and timeout.
+7. Rebuild one outbound request from the validated parameters and files. Never forward an unvalidated query string or body alongside the authorized representation.
+
+#### Authorization and limits
+
+- Check active status, expiry, method, destination and rate limits before dispatch. Recheck the credential and bot after a long upload. An in-flight request already sent to Telegram cannot be recalled.
+- Intersect the gateway's supported methods with the bot and credential grants. A credential can inherit bot restrictions or narrow them. Removing the last permitted destination from a restricted policy blocks every send.
+- Use explicit destination modes. `allowlist` starts empty and denies every destination until configured. `any` requires a deliberate admin action. A credential's `inherit` uses its bot's policy. Show effective access before activation.
+- Enforce independent limits per bot and per credential, plus a per-chat send limit. Use one atomic reservation across the applicable counters. A media group consumes one send unit per item. Count `getMe` against request limits only. Do not charge denied requests to a credential's send quota.
+- Return a local 429 with the number of whole seconds the caller must wait, rounded up. Telegram can also apply [its own limits](https://core.telegram.org/bots/faq#how-do-i-avoid-hitting-limits). A local limit never guarantees Telegram acceptance.
+
+#### Responses and failures
+
+For a valid Telegram response, preserve the HTTP status and JSON envelope, including the entire `result`, `description`, `error_code` and `parameters` when present. Never expose internal request URLs or gateway secrets. Drop hop-by-hop headers and cookies. Disable caching. Send a generated `X-Request-Id` on each response.
+
+Local failures use a Telegram-compatible JSON envelope. For example, if the next local slot opens in 12 seconds, respond with HTTP 429 and the following body.
+
+```json
+{
+  "ok": false,
+  "error_code": 429,
+  "description": "Too Many Requests: retry after 12",
+  "parameters": { "retry_after": 12 }
+}
+```
+
+| Status | Local condition |
+| --- | --- |
+| 400 | Malformed request, duplicate values, ambiguous credentials or invalid fields |
+| 401 | Missing, unapproved, mismatched, disabled, revoked or expired credentials. Use one generic description. |
+| 403 | Authenticated caller lacks method or destination permission |
+| 404 / 405 | Invalid route or unsupported HTTP verb |
+| 413 / 415 | Size limit exceeded or unsupported content type |
+| 429 | Local limit exceeded |
+| 502 | Upstream connection failed, redirected or returned an invalid Bot API response |
+| 503 | Required local storage or policy services unavailable |
+| 504 | Upstream deadline exceeded. Delivery may be unknown. |
+
+Make at most one upstream attempt per request. Disable automatic HTTP retries and redirects on the send path, including in the reverse proxy. If an attempt might have reached Telegram, record an unknown outcome on transport failure. Do not synthesize success or queue the message. Callers can still create duplicates by resubmitting requests.
+
+### Controller experience
+
+A dedicated grammY bot uses [long polling](https://grammy.dev/guide/deployment-types) and [inline menus](https://grammy.dev/plugins/menu.html). It talks directly to Telegram. It never consumes updates on behalf of registered notification bots.
+
+| View | Actions |
+| --- | --- |
+| Home, opened by `/start` | Show service status, active bot and credential counts, today's sends and navigation. |
+| Managed bots | Add, inspect, replace the real token, suspend, reactivate or retire a bot. |
+| Relay allowlist | Review pending registrations, approve or deny, replace a token, change authentication mode and inspect bound keys. |
+| Credentials | Issue a relay key or virtual token, inspect bindings, edit limits and expiry, rotate, disable, re-enable or revoke. |
+| Permissions | Edit methods and allowed chat IDs. Show inherited restrictions and the effective policy. |
+| Activity and statistics | Filter recent outcomes by bot or credential. Show counts, failures, last use and request IDs. |
+| Settings | Review limits and operational status. Keep administrator IDs and deployment secrets outside chat-based configuration. |
+
+Require a private chat and an allowlisted numeric user ID for every command, text step and callback. Ignore unauthorized input without revealing inventory. Use opaque callback IDs scoped to an administrator, chat, target and revision. Recheck state before applying changes. Confirm revocation, retirement, replacement and any action that broadens access. Provide Back and Cancel. Expired and replayed buttons must never repeat a mutation.
+
+#### Secret enrollment and issuance
+
+**Proposed handoff** — Use two small HTTPS endpoints for secret transfer. All management decisions stay inside Telegram. No browser or web panel is required.
+
+1. The administrator selects Add bot and a mode. The controller issues a short-lived, single-use enrollment code bound to that action. The administrator passes it privately to the bot owner when necessary.
+2. The owner sends `POST /exchange/bots` with `Authorization: Bearer <code>` and JSON `{"token":"<real-token>"}`. Authenticate the code and validate the entire token before constructing a URL. Require a decimal bot ID, a colon and a nonempty URL-safe secret. Reject separators, query or fragment delimiters, percent escapes, control characters and surrounding whitespace. Use `getMe` once to verify the bot and reject the controller's identity. This controlled enrollment check is the only pre-approval Telegram lookup.
+3. Present the verified ID, username, requested mode and submission reference to the administrator. Keep the pending registration inactive. After verification retain only the relay fingerprint, or an encrypted managed token and a lookup fingerprint. Denial or expiry discards pending material.
+4. Approval applies to that exact candidate. A different relay token requires fresh approval even if the Telegram ID matches. Replacing a relay token invalidates its old bindings. Require explicit approval to rebind keys. Replacing a managed token for the same verified bot preserves its virtual credentials.
+5. For issuance, the administrator selects the credential type, bindings, permissions and expiry in the controller. The controller displays a single-use claim code. A recipient redeems it with `POST /exchange/credentials` and the code in a bearer header. Generate the secret at redemption. Return it once over HTTPS with `Cache-Control: no-store`. Store its fingerprint only.
+6. Rotation replaces the old credential atomically when the new one is claimed. A cancelled or expired claim leaves the original unchanged. Use immediate revocation for suspected compromise. Revocation is terminal. Disablement is reversible.
+
+Bind each exchange code to one purpose and actor or intended grant. Store its fingerprint only. Rate-limit attempts and prevent replay under concurrent requests. At redemption, recheck bot, credential and policy revisions in the same transaction that consumes the claim. Reject stale claims after suspension, revocation, token replacement, a policy change or a competing rotation.
+
+Treat codes as temporary bearer secrets. Keep them out of URLs and callback data. Never send durable credentials in chat. Losing the one-time response requires a new issuance or rotation.
+
+## 3. AI system requirements
+
+The service uses no AI models. It makes access decisions using explicit policies and deterministic validation.
+
+## 4. Technical specifications
+
+### Architecture
+
+Deploy one Bun process with one SQLite database on local persistent storage. Use TypeScript in strict mode, Effect v4 for services and runtime management, and grammY for controller interactions.
+
+```text
+Helper -> Caddy -> HTTP gateway ---------+
+                                         |
+                                Shared application services -> Telegram Bot API
+                                         |               |
+Admin <-> Telegram <-> Controller -------+             SQLite
+```
+
+| Source directory | Responsibility |
+| --- | --- |
+| `src/gateway` | Use Effect HttpRouter and BunHttpServer for routing, request decoding and error mapping. |
+| `src/controller` | Use grammY and @grammyjs/menu for private updates, navigation and confirmation flows. |
+| `src/services` | Share registration, authentication, permissions, limits, issuance, statistics and audit operations. |
+| `src/telegram` | Use Effect HttpClient for verified enrollment and authorized Bot API calls. |
+| `src/security` | Generate credentials, calculate fingerprints, encrypt and decrypt tokens, and enforce redaction. |
+| `src/database` | Use @effect/sql-sqlite-bun and SqliteMigrator for transactions, migrations and queries. |
+
+Build one Effect service graph with `Context.Service` and `Layer`. Decode configuration and boundary inputs with Effect Config and Schema. Bridge grammY handlers into the shared runtime. Scope HTTP, polling, database access and cleanup jobs to the application lifetime. Use typed failures for denials, rate limits, storage faults, Telegram errors and unknown delivery outcomes. Keep platform-specific adapters separate from authorization logic.
+
+### Data model
+
+Use versioned migrations, foreign keys, parameterized queries and SQLite WAL mode. Keep timestamps in UTC. Store Telegram IDs losslessly. Keep the write transaction for a state change and its audit record together. Avoid holding transactions across Telegram calls or file uploads.
+
+| Data | Persisted state and invariants |
+| --- | --- |
+| Bots | Internal ID, unique active Telegram ID, username for display, mode, relay authentication policy, status, token fingerprint, revision and timestamps. Only managed rows hold encrypted token material. |
+| Credentials | ID, label, kind, unique fingerprint, status, expiry, last use and revision. Disabled, revoked and expired grants never authorize. |
+| Bindings | A relay key references approved relay token revisions. Each virtual token references one managed bot identity. Enforce kind and cardinality on writes. |
+| Policies | Bot and credential method grants, destination mode, allowed chat IDs, limits and optional expiry. Use explicit inheritance. |
+| Exchanges | Purpose, one-time code fingerprint, pending candidate or grant, actor, expiry and consumption state. |
+| Request activity | Request ID, UTC time, internal bot and credential IDs when known, method, outcome, status, duration and sanitized error category. |
+| Audit history | Numeric admin ID, action, target IDs, timestamp and nonsecret policy changes. No reversible secrets or raw payloads. |
+| Settings | Operator-adjustable defaults with revision checks. Deployment secrets stay outside SQLite. |
+
+### Security and privacy
+
+- Generate high-entropy credentials with a cryptographic random source. Use a Telegram-compatible numeric prefix and random URL-safe suffix for virtual tokens. Client libraries must accept them without patching.
+- Use HMAC-SHA-256 with distinct purpose labels for lookup fingerprints and constant-time comparisons where applicable. Use separate deployment keys for HMAC and encryption.
+- Use authenticated AES-256-GCM encryption from `node:crypto` for managed tokens. Store a fresh nonce, authentication tag, ciphertext and key version. Bind the record identity as associated data. Treat a failed tag check as a hard failure.
+- Keep secrets in redacted values until needed. Suppress raw request URLs, query strings, headers, SQL parameters, payloads, filenames, file contents and token fingerprints across Caddy, Bun, grammY, Effect logs, spans and exceptions. Prefer allowlisted metadata. Never use secret-bearing paths as metric labels.
+- Construct upstream requests only for `https://api.telegram.org/bot<real-token>/<canonical-method>`. Fix the production origin. Do not forward caller authorization, cookies, host or proxy headers. Inject a Telegram double through a test layer.
+- Require TLS at the public edge. Keep the Bun listener private. Apply connection, request size and timeout limits before expensive work. Use private, bounded temporary storage. Keep SQLite files and backups inaccessible to public clients.
+- Back up the database with a SQLite-consistent snapshot. Protect deployment keys separately. Exercise restore before release. Version encryption keys for re-encryption. Replacing an HMAC key without retaining its prior version requires fresh relay enrollment and credential reissue.
+
+### Deployment and operation
+
+Use Docker Compose with the gateway and Caddy. Mount a persistent local data volume. Terminate HTTPS at Caddy. Expose only the proxy publicly. In separate containers, bind Bun to the internal network interface and publish no Bun host port.
+
+[.env.example](./.env.example) lists planned runtime inputs. Require a dedicated controller token, a nonempty comma-separated list of numeric admin IDs, two independent base64-encoded 32-byte keys, the public HTTPS origin, listener settings and a writable database path. Reject invalid configuration before opening the listener. Never echo invalid secret values.
+
+Run migrations before accepting requests. Provide process liveness and storage readiness at `/health/live` and `/health/ready` on the internal network. Report polling failures separately. A transient controller outage must leave existing gateway permissions in force. Stop accepting work on shutdown, stop polling, drain bounded in-flight requests and release scoped resources.
+
+**Proposed starting values** — Tune these per deployment. They are local safeguards, independent of Telegram's quotas.
+
+| Setting | Initial value |
+| --- | --- |
+| Exchange code lifetime / pending registration lifetime | 5 minutes / 15 minutes |
+| Request body size | 1 MiB for non-multipart / 64 MiB total for multipart |
+| Upstream deadline | 15 seconds for text and identity, 90 seconds for media |
+| Local limits | 120 requests per minute per bot, 30 per credential, 20 send units per minute per chat |
+| Activity / audit retention | 30 days / 90 days |
+
+Use process-local rolling windows for v1. Reset counters on restart and document that limitation. Expiry, revocation, permissions and audit records must persist. Bound the number of simultaneous uploads and prune expired exchanges, abandoned temporary files and old activity.
+
+## 5. Risks and roadmap
+
+| Risk | Required safeguard and evidence |
+| --- | --- |
+| Credentials in URL paths | Test synthetic canaries through normal requests, failures and the reverse proxy. Inspect exported telemetry. |
+| A caller bypasses a chat restriction | Test duplicate fields, alternate sender parameters, chat aliases and multipart permutations. Verify zero outbound calls. |
+| Two callers affect the same bot | Exercise simultaneous requests, revocation, per-key isolation and shared bot limits. |
+| Telegram accepts a send before a timeout | Simulate a dropped response. Verify one attempt and an unknown outcome. |
+| SDK assumptions or adapter upgrades break compatibility | Run both SDK suites against the same local double. Upgrade pinned Effect packages together. |
+| SQLite volume or key loss | Test restart, migration, restore and invalid key handling. Fail closed when authorization state is unavailable. |
+
+Build the text-only path with a local Telegram double first. Add the controller and media handling before exposing a deployment. Validate the complete compatibility and privacy matrix before a private pilot. Scope future features separately. The [implementation checklist](./CHECKLIST.md) contains the release gates.

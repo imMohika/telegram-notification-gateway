@@ -1,0 +1,24 @@
+{
+  "name": "telegram-notification-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A Telegram Bot API gateway for allowlisted relays and delegated notifications.",
+  "type": "module",
+  "packageManager": "bun@1.4.3",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run test"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.2",
+    "@effect/sql-sqlite-bun": "4.2.2",
+    "@grammyjs/menu": "1.5.0",
+    "effect": "4.2.2",
+    "grammy": "1.48.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.3",
+    "typescript": "7.1.2"
+  }
+}
