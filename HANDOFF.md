@@ -1,12 +1,19 @@
 # Telegram Notification Gateway · Agent handoff
 
-**Start with the [controller UX brief](./CONTROLLER-UX.md).** The next proposed deliverable is a screen-by-screen design for v1.3.0 and a matching acceptance checklist. The owner wants adding bots, managing people and understanding permissions to feel straightforward in Telegram.
+**Implementation status** — The six roadmap milestones are implemented locally. Start with the [post-pilot checklist](./CHECKLIST.md#10-post-pilot-implementation) for verification and remaining deployment checks. The release labels below identify scope. No new release or live pilot is implied.
+
+| Area | Implementation guide |
+| --- | --- |
+| Telegram administration | [Controller screens and acceptance](./deploy/controller-design.md), [owner guide](./deploy/controller.md), [presets](./deploy/policies.md) |
+| Operations | [Diagnostics](./deploy/diagnostics.md), [recovery and monitoring](./deploy/reliability.md) |
+| Integrations | [Agent skill](./skills/telegram-notification-gateway/SKILL.md), [OpenAPI](./openapi.json), [consumer tools](./deploy/developer.md) |
+| Access and delivery | [Network rules](./deploy/networks.md), [scheduling and cancellation](./deploy/delivery.md#schedule-and-cancel) |
 
 ## Where the project stands
 
 At commit `8fe23f2`, v1.2 passed 183 offline tests and 24 checks in an authorized Telegram pilot. The first pilot consumed the private pairing command before the controller could render its keyboard. A follow-up fix and a separate live test verified Home → Settings → Back. Both sessions ended. The [pilot record](./deploy/pilot.md#live-pilot-record-26-december-2026) explains what was tested and what remains outside that evidence.
 
-[The specification](./SPEC.md) and [release checklist](./CHECKLIST.md) describe v1.2. Everything below is future work. The release numbers, order and design details are recommendations. The owner's explicit preferences are collected here.
+The [specification](./SPEC.md) preserves the v1.2 baseline and adds the post-pilot contract. The original roadmap below records design intent and the owner's preferences. Encryption key rotation, anomaly detection, dual approval and independent verification of callback intent remain separate proposals.
 
 ## Product decisions to carry forward
 

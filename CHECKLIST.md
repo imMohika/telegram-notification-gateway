@@ -125,10 +125,29 @@ Each client used a local Telegram double for `getMe`, `sendMessage`, a multipart
 
 The gates above record v1.2 only. Track new evidence separately.
 
-- [ ] v1.3.0 · Record the screen design and run the [controller scenarios](CONTROLLER-UX.md#acceptance-checklist-for-the-implementation). Exercise bootstrap precedence, immediate session invalidation, operator scope and shared keys.
-- [ ] v1.3.1 · Verify diagnostics, explicit test consent, temporary relay exchange, correlation, privacy, grouping and quiet hours.
-- [ ] v1.3.2 · Verify rotation deadlines, revocation, queued work, lockdown and recovery, snapshot restore, counter restart and private metrics.
-- [ ] v1.4.0 · Validate the OpenAPI contract and run CI notification examples with a local double, including denials, untrusted text and redaction.
-- [ ] v1.4.1 · Check synthetic webhooks, scheduling, cancellation, lifecycle edits and partial batch retries.
-- [ ] v1.5.0 · Exercise IPv4 and IPv6 intersections, proxy spoofing, queue and poll rechecks, and preset history with explicit expansion review.
-- [ ] Run the complete offline check. Record remaining deployment and live Telegram checks independently.
+- [x] v1.3.0 · Record the screen design and run the [controller scenarios](CONTROLLER-UX.md#acceptance-checklist-for-the-implementation). Exercise bootstrap precedence, immediate session invalidation, operator scope and shared keys.
+- [x] v1.3.1 · Verify diagnostics, explicit test consent, temporary relay exchange, correlation, privacy, grouping and quiet hours.
+- [x] v1.3.2 · Verify rotation deadlines, revocation, queued work, lockdown and recovery, snapshot restore, counter restart and private metrics.
+- [x] v1.4.0 · Validate the OpenAPI contract and run CI notification examples with a local double, including denials, untrusted text and redaction.
+- [x] v1.4.1 · Check synthetic webhooks, scheduling, cancellation, lifecycle edits and partial batch retries.
+- [x] v1.5.0 · Exercise IPv4 and IPv6 intersections, proxy spoofing, queue and poll rechecks, and preset history with explicit expansion review.
+- [x] Run the complete offline check. Record remaining deployment and live Telegram checks independently.
+
+### Post-pilot evidence · 26 December 2026
+
+A clean export of commit `2795628` passed `bun install --frozen-lockfile`, `bun run check` (strict TypeScript and 228 tests across 38 files), `bun run build:cli` and `./dist/tng simulate` with Bun 1.4.3. All Telegram tests used a local double and synthetic credentials. The simulation exercised the loopback receiver without real callbacks.
+
+| Scope | Offline evidence |
+| --- | --- |
+| v1.3.0 | [Controller scenarios](deploy/controller-design.md#acceptance-evidence), [role and membership changes](tests/access-control.test.ts), [restart recovery](tests/registry-storage.test.ts) |
+| v1.3.1 | [Consent, relay binding, click delivery and acknowledgement](tests/callback-http.test.ts), [incident links](tests/controller.test.ts), [filtering and cooldowns](tests/operations.test.ts) |
+| v1.3.2 | [Overlap, lockdown and scraping](tests/reliability.test.ts), [persistent windows](tests/limits.test.ts), [encrypted restoration](tests/backup.test.ts), [manual restoration](tests/manual-restore.test.ts) |
+| v1.4.0 | [Generated OpenAPI validation and CI example runs](tests/developer-contract.test.ts) |
+| v1.4.1 | [Scheduling and cancellation](tests/scheduling.test.ts), [batch retries, lifecycle transitions and simulation](tests/cli.test.ts) |
+| v1.5.0 | [Proxy chains, address families, queued work](tests/access-control.test.ts), [open poll invalidation](tests/callback-http.test.ts), [preset history and persistence](tests/controller-presets.test.ts) |
+
+### Before deploying these changes
+
+- [ ] Rehearse the updated image and Caddy configuration in an isolated Docker deployment. Test the actual proxy chain from allowed and denied clients, plus a forged forwarding header. Docker was unavailable during this pass.
+- [ ] Run a fresh authorized [Telegram pilot](deploy/pilot.md) with disposable bots. Verify the new native user picker, menu navigation, posting checks and confirmed test notifications in real Telegram.
+- [ ] Verify hosted CI configuration and secret visibility before using the example jobs in a real deployment pipeline. Only their local commands were exercised.

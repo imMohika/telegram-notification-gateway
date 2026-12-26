@@ -1,6 +1,6 @@
 # Telegram Notification Gateway specification
 
-**Release target** — v1.2 · **Status** — Verified offline and in a [live Telegram pilot](./deploy/pilot.md#live-pilot-record-26-december-2026).
+**Current scope** — v1.3.0 through v1.5.0. The [post-pilot contract](#6-post-pilot-contract--v130-through-v150) updates the v1.2 baseline below. The [live Telegram pilot](./deploy/pilot.md#live-pilot-record-26-december-2026) covers v1.2 only.
 
 This document defines the intended behavior. [CHECKLIST.md](./CHECKLIST.md) tracks delivery. Examples use synthetic placeholders. The [operator guide](./deploy/README.md) covers deployment and recovery. The [README](./README.md) includes setup and SDK examples.
 
@@ -334,11 +334,11 @@ Consumers remain responsible for authorizing actions and rejecting duplicate eve
 
 ## 6. Post-pilot contract · v1.3.0 through v1.5.0
 
-Sections 1–5 preserve the v1.2 baseline. The changes here supersede conflicting baseline rules in the implementation branch. The [roadmap](HANDOFF.md) sets the scope. New live verification is outstanding.
+Sections 1–5 preserve the v1.2 baseline. The changes here supersede conflicting baseline rules. The [roadmap](HANDOFF.md) sets the scope. New live verification is outstanding.
 
 ### Administration
 
-Use the [controller brief](CONTROLLER-UX.md) and its screen specification. Keep five-minute private menus. Show saved changes separately from drafts. Verify and approve each bot before configuring its empty destination list. Require a separate grant confirmation and one-use redemption. Apply presets as reviewed snapshots only. Editing a reusable preset never changes existing grants. Show policy intersections for every binding.
+Use the [controller brief](CONTROLLER-UX.md) and [screen specification](deploy/controller-design.md). Keep five-minute private menus. Show saved changes separately from drafts. Verify and approve each bot before configuring its empty destination list. Require a separate grant confirmation and one-use redemption. Apply presets as reviewed snapshots only. Editing a reusable preset never changes existing grants. Show policy intersections for every binding.
 
 Environment roles remain authoritative and immutable in Telegram. At least one deployment owner is mandatory even with additional SQLite owners. A conflicting environment assignment retires the editable assignment on startup. Revisions survive removal. Changing an editable role invalidates its old menus, owner notices and outstanding exchanges. Removing a member never revokes consumer access. A scoped operator sees selected bots, their activity and only credentials with every binding in scope. Hide global audit and reports for scoped operators. Recheck containment in the write transaction. Viewers retain global read-only inventory. All grants are owner initiated.
 
@@ -353,3 +353,11 @@ Immediate rotation stays the default. Planned overlap shares the credential iden
 Ship the language-independent skill, validated HTTP contract and synthetic examples together. Add optional managed text scheduling, inspection and cancellation with dispatch-time checks. Batch helpers must isolate results and reuse stable per-item idempotency keys. Authorize lifecycle changes before editing the original message. Simulated events must be distinguishable from production events.
 
 Enforce independent IPv4 and IPv6 host or CIDR lists at bot and credential level. Absence disables that level. An enabled empty list denies all. Require both applicable levels to match. Use the socket peer by default. Trust forwarding information only through an explicitly configured chain of trusted proxies. Recheck open polls and queued work against the original client address. Never include addresses in activity or telemetry. Keep owner-only changes revisioned and audited.
+
+### Implementation choices and limits
+
+- [Membership and setup](./deploy/controller.md) use SQLite for editable members. Deployment roles are immutable. Unsaved draft fields expire with the five-minute menu. Resume from committed steps after restart. A scoped operator can act only on selected bots and fully covered credentials.
+- [Diagnostics](./deploy/diagnostics.md) uses the approved token temporarily for relay checks. Diagnostic sends require explicit owner review and consume quota. Test grants with IP, topic or template restrictions from the consumer. Use the existing callback channel and observe acknowledgements without consuming the inbox.
+- [Rotation and recovery](./deploy/reliability.md) cap overlap at seven days. The two versions share identity and limits. Idempotency receipts and queued jobs stay bound to the exact submitted version. SQLite retains rolling reservations across restart. Encrypted snapshots and protected metrics require explicit configuration.
+- [Scheduled delivery](./deploy/delivery.md#schedule-and-cancel) permits delays up to 30 days. Inspection and cancellation use the original request and idempotency key. [Batch and incident commands](./deploy/developer.md) keep durable consumer-side receipts. The [OpenAPI contract](./openapi.json) covers the HTTP surface.
+- [Network policies](./deploy/networks.md) permit up to 64 entries per list and eight explicitly ordered trusted hops. Saved permission presets exclude addresses and destinations. Reapplying a revision always requires review.
