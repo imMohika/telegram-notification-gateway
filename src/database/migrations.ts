@@ -1,0 +1,19 @@
+import { SqliteMigrator } from "@effect/sql-sqlite-bun"
+import { Effect, Layer } from "effect"
+import { SqlClient } from "effect/sql"
+import { registryMigration } from "./registry-migration.ts"
+import { activityMigration } from "./activity-migration.ts"
+
+export const MigrationLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    // SQLite ignores this pragma inside the migrator's transaction.
+    yield* sql`PRAGMA foreign_keys = ON`
+    yield* SqliteMigrator.run({
+      loader: SqliteMigrator.fromRecord({
+        "0001_registry": registryMigration,
+        "0002_activity": activityMigration,
+      }),
+    })
+  }),
+)
