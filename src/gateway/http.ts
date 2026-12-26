@@ -1,6 +1,8 @@
-import { Clock, Effect, Layer } from "effect"
+import { metricsResponse, recordMetric } from "../services/metrics.ts"
+import { clientAddress } from "../services/networks.ts"
+import { Clock, Effect, Layer, Option } from "effect"
 import { HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse, type HttpServerError } from "effect/http"
-import { GatewayError, Registry, type Activity, type Auth, type Method, type Payload } from "../services/contracts.ts"
+import { GatewayError, Registry, Settings, type Activity, type Auth, type Method, type Payload } from "../services/contracts.ts"
 import { Intake } from "../inbound/intake.ts"
 import { Inbox } from "../inbound/inbox.ts"
 import { consume, receive } from "./callbacks.ts"
@@ -29,8 +31,9 @@ const prepareSend = Effect.fnUntraced(function* (auth: Auth, method: Method, inp
   return { access, authorized, channel }
 })
 
-const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity) {
+const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity, peer?: string) {
   const url = new URL(request.url)
+  if (url.pathname === "/metrics") return yield* metricsResponse(request)
   if (url.pathname === "/health/live" || url.pathname === "/health/ready") {
     if (request.method !== "GET") return yield* new GatewayError({ kind: "MethodNotAllowed" })
     if (url.pathname === "/health/ready") yield* (yield* Registry).ready()
@@ -45,6 +48,9 @@ const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity)
   const registry = yield* Registry
   const limits = yield* Limits
   const { auth, method } = yield* parseRoute(url.pathname, request)
+  const settings = yield* Effect.serviceOption(Settings)
+  const ip = clientAddress(peer, request.headers, Option.getOrUndefined(settings)?.trustedProxies)
+  if (ip) auth.clientIp = ip
   entry.method = method
   const identity = yield* registry.authenticate(auth, method)
   entry.botId = identity.botId
@@ -81,6 +87,7 @@ const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity)
 
 const finish = Effect.fnUntraced(function* (entry: Activity) {
   entry.durationMs = Math.max(0, (yield* Clock.currentTimeMillis) - entry.at)
+  recordMetric(entry)
   const registry = yield* Registry
   const fields = {
     method: entry.method ?? "unknown",
@@ -103,15 +110,15 @@ const finish = Effect.fnUntraced(function* (entry: Activity) {
     Effect.logError("Unable to persist gateway activity")))
 })
 
-export const handleRequest = Effect.fnUntraced(function* (request: Request) {
+export const handleRequest = Effect.fnUntraced(function* (request: Request, peer?: string) {
   const requestId = crypto.randomUUID()
   const entry: Activity = {
     requestId, at: yield* Clock.currentTimeMillis, method: null, botId: null,
     credentialId: null, outcome: "denied", status: 499, durationMs: 0, category: null,
   }
   const pathname = new URL(request.url).pathname
-  const isControl = pathname.startsWith("/health/") || pathname.startsWith("/exchange/") || pathname.startsWith("/telegram/")
-  return yield* dispatch(request, entry).pipe(
+  const isControl = pathname === "/metrics" || pathname.startsWith("/health/") || pathname.startsWith("/exchange/") || pathname.startsWith("/telegram/")
+  return yield* dispatch(request, entry, peer).pipe(
     Effect.catchDefect(() => Effect.fail(unavailable())),
     Effect.catch((error) => {
       entry.category = error.kind
@@ -120,7 +127,7 @@ export const handleRequest = Effect.fnUntraced(function* (request: Request) {
     }),
     Effect.map((response) => {
       entry.status = response.status
-      return protectResponse(response, requestId)
+      return protectResponse(response, requestId, pathname === "/metrics" && response.ok)
     }),
     Effect.ensuring(isControl ? Effect.void : finish(entry)),
     Effect.annotateLogs({ requestId }),
@@ -132,7 +139,7 @@ export const handleRequest = Effect.fnUntraced(function* (request: Request) {
 // own fixed span name instead of tracing the router's raw path and headers.
 export const GatewayRoutes = HttpRouter.add("*", "/*", (req) =>
   HttpServerRequest.toWeb(req).pipe(
-    Effect.flatMap(handleRequest),
+    Effect.flatMap((request) => handleRequest(request, Option.getOrUndefined(req.remoteAddress))),
     Effect.catch(() => Effect.succeed(protectResponse(localFailure(
       new GatewayError({ kind: "BadRequest" }),
     ), crypto.randomUUID()))),

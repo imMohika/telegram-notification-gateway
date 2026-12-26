@@ -1,3 +1,4 @@
+import { Network } from "./services/networks.ts"
 import { timingSafeEqual } from "node:crypto"
 import { Config, Effect, Layer, Redacted, Schema } from "effect"
 import { validToken } from "./security/vault.ts"
@@ -21,6 +22,43 @@ const readKey = Effect.fnUntraced(function* (name: string) {
 
 const equalKeys = (a: Secret, b: Secret) =>
   timingSafeEqual(Buffer.from(Redacted.value(a)), Buffer.from(Redacted.value(b)))
+
+const optionalSecret = (name: string) => Config.Redacted(name).pipe(
+  Config.withDefault(Redacted.make("")), Effect.mapError(() => invalid(name)),
+)
+
+const bounded = Effect.fnUntraced(function* (name: string, fallback: number, maximum: number) {
+  const value = yield* Config.Int(name).pipe(Config.withDefault(fallback), Effect.mapError(() => invalid(name)))
+  if (value < 1 || value > maximum) return yield* invalid(name)
+  return value
+})
+
+const operations = Effect.fnUntraced(function* (encryptionKey: Secret, hmacKey: Secret) {
+  const settings: Pick<Settings["Service"], "backup" | "metricsToken"> = {}
+  const metrics = yield* optionalSecret("METRICS_TOKEN")
+  const token = Redacted.value(metrics)
+  if (token) {
+    if (!Schema.is(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._~+\/-]{32,128}={0,2}$/)))(token)
+      || [encryptionKey, hmacKey].some((key) => token === Redacted.value(key))) return yield* invalid("METRICS_TOKEN")
+    settings.metricsToken = metrics
+  }
+  const directory = yield* Config.String("BACKUP_DIRECTORY").pipe(
+    Config.withDefault(""), Effect.mapError(() => invalid("BACKUP_DIRECTORY")),
+  )
+  const supplied = yield* optionalSecret("BACKUP_KEY_BASE64")
+  if (directory || Redacted.value(supplied)) {
+    if (!directory.trim() || directory.includes("\0")) return yield* invalid("BACKUP_DIRECTORY")
+    const key = yield* readKey("BACKUP_KEY_BASE64")
+    if (equalKeys(key, encryptionKey) || equalKeys(key, hmacKey) || Redacted.value(key) === token) {
+      return yield* invalid("BACKUP_KEY_BASE64")
+    }
+    settings.backup = {
+      directory, key, intervalHours: yield* bounded("BACKUP_INTERVAL_HOURS", 24, 168),
+      retention: yield* bounded("BACKUP_RETENTION", 7, 365),
+    }
+  }
+  return settings
+})
 
 const UserIds = Schema.Array(Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,15}$/),
@@ -66,8 +104,14 @@ export const SettingsLive = Layer.effect(Settings, Effect.gen(function* () {
   if (!databasePath.trim() || databasePath === ":memory:" || databasePath.includes("\0")) {
     return yield* invalid("DATABASE_PATH")
   }
+  const proxies = yield* Config.String("TRUSTED_PROXIES").pipe(
+    Config.withDefault(""), Effect.mapError(() => invalid("TRUSTED_PROXIES")),
+  )
+  const trustedProxies = proxies === "" ? [] : proxies.split(",").map((entry) => entry.trim())
+  if (trustedProxies.length > 8 || !trustedProxies.every(Schema.is(Network))) return yield* invalid("TRUSTED_PROXIES")
   return Settings.of({
+    ...yield* operations(encryptionKey, hmacKey),
     controllerToken, admins, operators, viewers, publicOrigin: url.origin,
-    host, port, databasePath, encryptionKey, hmacKey,
+    host, port, databasePath, encryptionKey, hmacKey, trustedProxies,
   })
 }))

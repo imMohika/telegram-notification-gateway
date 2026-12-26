@@ -35,7 +35,7 @@ test("migrations upgrade a previous schema, preserve its rows and run once per v
       yield* sql`INSERT INTO activity (requestId, at, outcome, status, durationMs)
         VALUES ('retained', 101, 'denied', 401, 2)`
       yield* sql`INSERT INTO exchanges (id, fingerprint, purpose, actor, intent, expiresAt)
-        VALUES ('fixture', 'unused', 'enroll', '1', '{}', 55)`
+        VALUES ('fixture', 'unused', 'enroll', '99', '{}', 55)`
     }).pipe(Effect.provide(SqliteClient.layer({ filename: file, foreignKeys: true }))))
     for (let startup = 0; startup < 2; startup++) {
       await run(Effect.gen(function* () {

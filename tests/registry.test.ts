@@ -264,6 +264,7 @@ test("activity filtering, ordering, last use, audit history and separate retenti
     yield* reg.record(record)
     yield* reg.record({ ...record, requestId: "second", botId: two.id, credentialId: null,
       status: 504, outcome: "unknown", category: "Timeout", at: at + 1 })
+    yield* TestClock.adjust(1)
     const page = { offset: 0, limit: 1 }
     const state = yield* reg.snapshot()
     expect(state.today).toBe(1)
