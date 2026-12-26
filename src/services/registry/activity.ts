@@ -1,3 +1,5 @@
+import { lookupMember, Reader } from "../members.ts"
+import { GatewayError, type Settings } from "../contracts.ts"
 import { Clock, Effect, Schema } from "effect"
 import { Audits, type Records } from "../../database/records.ts"
 import type { Activity, BotRecord, HistoryQuery, Snapshot } from "../contracts.ts"
@@ -5,15 +7,23 @@ import { Entry, History, Page, initialPolicy, invalid, protect } from "./schema.
 
 const day = 86_400_000
 
-export const activity = (db: Records) => {
+export const activity = (db: Records, settings: Settings["Service"]) => {
   const { sql } = db
 
+  const scope = Effect.gen(function* () {
+    const actor = yield* Reader
+    if (actor === undefined) return null
+    const member = yield* lookupMember(sql, settings, actor)
+    if (!member) return yield* new GatewayError({ kind: "Forbidden" })
+    return member.botIds
+  })
   const snapshot = Effect.fn("Registry.snapshot")(function* () {
     const now = yield* Clock.currentTimeMillis
     const midnight = Math.floor(now / day) * day
-    const rows = yield* db.bots
+    const ids = yield* scope
+    const rows = (yield* db.bots).filter((row) => !ids || ids.includes(row.id))
     const bots: BotRecord[] = rows.map(({ tokenRevision: _, ...row }) => ({ ...row, replaces: null }))
-    for (const { replaceId, ...pending } of yield* db.candidates(now)) {
+    for (const { replaceId, ...pending } of ids ? [] : yield* db.candidates(now)) {
       bots.push({
         ...pending,
         replaces: replaceId,
@@ -22,13 +32,19 @@ export const activity = (db: Records) => {
         status: "pending",
       })
     }
-    const [counts] = yield* sql<{ today: number; failed: number }>`SELECT
+    const [counts] = yield* sql<{ today: number; failed: number; denied: number; unknown: number; failures: number }>`SELECT
         count(*) FILTER (WHERE outcome = 'accepted' AND method LIKE 'send%') AS today,
-        count(*) FILTER (WHERE outcome IN ('failed', 'denied', 'rejected', 'unknown')) AS failed
-      FROM activity WHERE at >= ${midnight}`
+        count(*) FILTER (WHERE outcome IN ('failed', 'denied', 'rejected', 'unknown')) AS failed,
+        count(*) FILTER (WHERE outcome = 'denied') AS denied,
+        count(*) FILTER (WHERE outcome = 'unknown') AS unknown,
+        count(*) FILTER (WHERE outcome IN ('failed','rejected')) AS failures
+      FROM activity WHERE at >= ${midnight} AND at <= ${now} ${ids ? sql`AND botId IN ${sql.in(ids)}` : sql``}`
     return {
       bots,
-      credentials: yield* db.credentials,
+      credentials: (yield* db.credentials).filter((c) => !ids || (c.botIds.length && c.botIds.every((id) => ids.includes(id)))),
+      denied: counts?.denied ?? 0,
+      failures: counts?.failures ?? 0,
+      unknown: counts?.unknown ?? 0,
       today: counts?.today ?? 0,
       failed: counts?.failed ?? 0,
     } satisfies Snapshot
@@ -38,21 +54,30 @@ export const activity = (db: Records) => {
     const { offset, limit, credentialId, botId } = yield* Schema.decodeUnknownEffect(History)(query).pipe(
       Effect.mapError(invalid),
     )
+    const ids = yield* scope
+    const now = yield* Clock.currentTimeMillis
+    const outcome = query.outcome
     return yield* sql`SELECT * FROM activity WHERE 1
+      ${ids ? sql`AND botId IN ${sql.in(ids)}` : sql``}
+      ${outcome ? sql`AND at >= ${Math.floor(now / day) * day} AND at <= ${now}` : sql``}
+      ${outcome === "attention" ? sql`AND outcome IN ('denied','unknown','rejected','failed')`
+        : outcome === "failures" ? sql`AND outcome IN ('rejected','failed')`
+        : outcome ? sql`AND outcome = ${outcome}` : sql``}
       ${botId ? sql`AND botId = ${botId}` : sql``}
       ${credentialId ? sql`AND credentialId = ${credentialId}` : sql``}
       ORDER BY at DESC, rowid DESC LIMIT ${limit} OFFSET ${offset}`.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Entry))),
     )
-  }, protect)
+  }, sql.withTransaction, protect)
 
   const audits = Effect.fn("Registry.audits")(function* (offset: number, limit: number) {
     yield* Schema.decodeUnknownEffect(Page)({ offset, limit }).pipe(Effect.mapError(invalid))
+    if (yield* scope) return []
     return yield* sql`SELECT actor, action, target, at FROM audit
       ORDER BY at DESC, id DESC LIMIT ${limit} OFFSET ${offset}`.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Audits)),
     )
-  }, protect)
+  }, sql.withTransaction, protect)
 
   const record = Effect.fn("Registry.record")(function* (entry: Activity) {
     const row = yield* Schema.decodeUnknownEffect(Entry)(entry).pipe(Effect.mapError(invalid))
@@ -65,6 +90,11 @@ export const activity = (db: Records) => {
 
   const prune = Effect.fn("Registry.prune")(function* () {
     const now = yield* Clock.currentTimeMillis
+    yield* sql`DELETE FROM rate_events WHERE at <= ${now - 60_000}`
+    yield* sql`UPDATE credentials SET previousFingerprint = NULL WHERE previousUntil <= ${now} AND previousFingerprint IS NOT NULL`
+    yield* sql`DELETE FROM diagnostic_codes WHERE expiresAt <= ${now}`
+    yield* sql`DELETE FROM diagnostic_results WHERE at < ${now - day}`
+    yield* sql`DELETE FROM incidents WHERE at < ${now - 30 * day}`
     yield* sql`DELETE FROM exchanges WHERE expiresAt <= ${now}`
     yield* sql`DELETE FROM candidates WHERE expiresAt <= ${now}`
     yield* sql`DELETE FROM activity WHERE at < ${now - 30 * day}`

@@ -2,13 +2,13 @@ import { Effect, Option, Schema } from "effect"
 import { UserIds, forbidden, type Recipient, type Rules } from "../inbound/access.ts"
 import { Channels } from "../inbound/channels.ts"
 import { Intake } from "../inbound/intake.ts"
-import { Settings, type BotRecord, type Secret } from "../services/contracts.ts"
+import { Registry, Settings, type BotRecord, type Secret } from "../services/contracts.ts"
 import { back, button, confirm, Operator, prompt, target, type Button, type Render, type Step } from "./ui.ts"
 
 const owner = Effect.gen(function* () {
   const actor = yield* Operator
   const settings = yield* Settings
-  if (!settings.admins.has(actor)) return yield* forbidden()
+  if ((yield* (yield* Registry).member(actor))?.role !== "owner") return yield* forbidden()
   const intake = yield* Effect.serviceOption(Intake)
   const channels = yield* Effect.serviceOption(Channels)
   if (Option.isNone(intake) || Option.isNone(channels)) return yield* forbidden()

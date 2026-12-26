@@ -1,3 +1,4 @@
+import { lookupMember } from "../services/members.ts"
 import { randomBytes } from "node:crypto"
 import { Clock, Context, Effect, Layer, Redacted, Schema } from "effect"
 import { records } from "../database/records.ts"
@@ -50,7 +51,7 @@ export const ChannelsLive = Layer.effect(Channels, Effect.gen(function* () {
   const { sql, audit } = yield* records
   const grantFor = grants(sql, vault.controllerId)
   const check = Effect.fnUntraced(function* (actor: string, target: Target) {
-    if (!settings.admins.has(actor)) return yield* forbidden()
+    if ((yield* lookupMember(sql, settings, actor))?.role !== "owner") return yield* forbidden()
     const grant = yield* grantFor(target)
     if (!grant || grant.botRevision !== target.botRevision || grant.credentialRevision !== target.credentialRevision ||
       grant.intakeRevision !== target.intakeRevision || grant.id !== target.id) return yield* conflict()

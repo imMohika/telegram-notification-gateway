@@ -1,3 +1,4 @@
+import { lookupMember } from "../services/members.ts"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { Clock, Context, Effect, Layer, Redacted, Schema, Semaphore } from "effect"
 import { records } from "../database/records.ts"
@@ -67,7 +68,7 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
   }, protect)
 
   const current = Effect.fnUntraced(function* ({ actor, target, revision }: Intent) {
-    if (!settings.admins.has(actor)) return yield* forbidden()
+    if ((yield* lookupMember(sql, settings, actor))?.role !== "owner") return yield* forbidden()
     const [bot] = yield* sql`SELECT b.mode, b.telegramId, b.ciphertext, b.fingerprint, b.tokenRevision,
       coalesce(i.revision, 0) AS revision, coalesce(i.state, 'disabled') AS state, i.urlKey, i.previousUrlKey
       FROM bots b LEFT JOIN telegram_intake i ON i.botId = b.id
@@ -150,7 +151,7 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
       AND fingerprint = ${vault.fingerprint("intake-code", code)} RETURNING *`.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(issued))),
     )
-    if (!grant || !settings.admins.has(grant.actor)) return yield* unauthorized()
+    if (!grant || (yield* lookupMember(sql, settings, grant.actor))?.role !== "owner") return yield* unauthorized()
     const action: Intent = {
       actor: grant.actor, target: { id: grant.botId, revision: grant.botRevision },
       enable: grant.enable === 1, revision: grant.intakeRevision,

@@ -3,7 +3,8 @@ import { Menu } from "@grammyjs/menu"
 import { Clock, Effect, Layer, Redacted, Schema } from "effect"
 import { Bot, GrammyError, type Context } from "grammy"
 import { Registry, Settings } from "../services/contracts.ts"
-import { roleFor, type Role } from "../services/roles.ts"
+import { Reader } from "../services/members.ts"
+import type { Role } from "../services/roles.ts"
 import { resolveSelection, selection } from "./selection.ts"
 import { button, Operator, type Button, type Page, type Step } from "./ui.ts"
 import { home } from "./views.ts"
@@ -11,6 +12,7 @@ import { home } from "./views.ts"
 interface Session {
   messageId: number
   role: Role
+  revision: number
   picker: ReturnType<typeof selection> | undefined
   expires: number
   rows: (Button & { nonce: string })[][]
@@ -35,7 +37,7 @@ const outdated = "This menu expired. Open /start again."
 // Only the latest page is actionable. Buttons carry random capabilities, never
 // commands or target IDs. The registry also checks revisions at mutation time.
 export const wireController = Effect.fn("controller.install")(function* (bot: Bot) {
-  const settings = yield* Settings
+  const registry = yield* Registry
   const context = yield* Effect.context<Registry | Settings>()
   const execute = Effect.runPromiseWith(context)
   const lifetime = yield* Effect.acquireRelease(
@@ -50,12 +52,14 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
 
   bot.use(async (ctx, next) => {
     const actor = String(ctx.from?.id)
-    const role = roleFor(settings, actor)
-    if (!role || ctx.chat?.type !== "private" || ctx.from?.is_bot ||
+    const member = await run(registry.member(actor))
+    const role = member?.role
+    if (!role) { sessions.delete(actor); return }
+    if (ctx.chat?.type !== "private" || ctx.from?.is_bot ||
       ctx.chat.id !== ctx.from?.id || ctx.businessConnectionId) return
 
     const session = sessions.get(actor)
-    if (session && (session.role !== role || session.expires <= await run(Clock.currentTimeMillis))) {
+    if (session && (session.role !== role || session.revision !== member.revision || session.expires <= await run(Clock.currentTimeMillis))) {
       sessions.delete(actor)
       if (session.picker && ctx.message) {
         await ctx.reply(outdated, { reply_markup: { remove_keyboard: true } })
@@ -108,10 +112,12 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
 
   async function render(ctx: Context, step: Step) {
     const actor = String(ctx.from?.id)
-    const role = roleFor(settings, actor)
+    const member = await run(registry.member(actor))
+    const role = member?.role
     if (!role) return
     const screen: Page = await run(step.pipe(
       Effect.provideService(Operator, actor),
+      Effect.provideService(Reader, actor),
       Effect.catchTag("GatewayError", (error) => Effect.gen(function* () {
         yield* Effect.logWarning("Controller action declined").pipe(Effect.annotateLogs({ reason: error.kind }))
         return {
@@ -123,6 +129,8 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       })),
       Effect.withSpan("controller.interaction", { attributes: { updateId: ctx.update.update_id } }),
     ))
+    const latest = await run(registry.member(actor))
+    if (latest?.revision !== member.revision || latest.role !== role) return
     if (screen.picker && role !== "owner") return
     if (screen.picker?.kind === "bot" && !ctx.me.can_manage_bots) {
       return render(ctx, Effect.succeed({
@@ -132,6 +140,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     }
     const state: Session = {
       messageId: 0,
+      revision: member.revision,
       role,
       picker: screen.picker && selection(screen.picker),
       expires: await run(Clock.currentTimeMillis) + ttl,
@@ -174,7 +183,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     const actor = String(ctx.from.id)
     const session = sessions.get(actor)
     if (!session?.picker) return next()
-    if (session.role !== "owner" || !settings.admins.has(actor)) return
+    if (session.role !== "owner") return
     const step = resolveSelection(ctx, session.picker, session.messageId)
     if (!step) return
     sessions.delete(actor)

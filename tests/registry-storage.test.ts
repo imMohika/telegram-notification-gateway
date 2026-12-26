@@ -46,7 +46,7 @@ test("migrations upgrade a previous schema, preserve its rows and run once per v
         expect(yield* sql`SELECT requestId FROM activity`).toEqual([{ requestId: "retained" }])
         expect(yield* sql`SELECT id FROM exchanges`).toEqual([{ id: "fixture" }])
         expect(yield* sql`SELECT migration_id FROM effect_sql_migrations ORDER BY migration_id`)
-          .toEqual([{ migration_id: 1 }, { migration_id: 2 }, { migration_id: 3 }, { migration_id: 4 }, { migration_id: 5 }, { migration_id: 6 }])
+          .toEqual([{ migration_id: 1 }, { migration_id: 2 }, { migration_id: 3 }, { migration_id: 4 }, { migration_id: 5 }, { migration_id: 6 }, { migration_id: 7 }, { migration_id: 8 }, { migration_id: 9 }])
       }), file)
     }
   }))
@@ -137,5 +137,5 @@ test("a failed migration rolls back schema changes and does not mark any version
     expect(yield* sql`SELECT name FROM sqlite_schema WHERE name = 'bots'`).toBeEmpty()
     yield* sql`DROP TABLE activity`
     yield* Effect.void.pipe(Effect.provide(MigrationLive))
-    expect(yield* sql`SELECT migration_id FROM effect_sql_migrations`).toHaveLength(6)
+    expect(yield* sql`SELECT migration_id FROM effect_sql_migrations`).toHaveLength(9)
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:", foreignKeys: true })))))

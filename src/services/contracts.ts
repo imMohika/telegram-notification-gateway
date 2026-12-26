@@ -34,6 +34,14 @@ export class Settings extends Context.Service<Settings, {
   host: string
   port: number
   databasePath: string
+  trustedProxies?: readonly string[]
+  metricsToken?: Secret
+  backup?: {
+    directory: string
+    key: Secret
+    intervalHours: number
+    retention: number
+  }
   encryptionKey: Secret
   hmacKey: Secret
 }>()("gateway/Settings") {}
@@ -72,11 +80,13 @@ export class Telegram extends Context.Service<Telegram, {
 }>()("gateway/Telegram") {}
 
 export interface Auth {
+  clientIp?: string
   token: Secret
   key: Secret | null
 }
 
 export interface QueuedIdentity {
+  clientIp?: string
   botId: string
   credentialId: string
   fingerprint: string
@@ -138,6 +148,9 @@ export interface CredentialRecord {
   revision: number
   expiresAt: number | null
   lastUsed: number | null
+  previousUntil?: number | null
+  currentUsed?: number | null
+  previousUsed?: number | null
 }
 
 // All times use Unix milliseconds. IDs are opaque except for Telegram identities.
@@ -165,6 +178,9 @@ export interface Snapshot {
   credentials: readonly CredentialRecord[]
   today: number
   failed: number
+  denied: number
+  unknown: number
+  failures: number
 }
 
 export interface Target { id: string; revision: number }
@@ -174,10 +190,12 @@ export type AdminCommand =
   | { op: "auth"; target: Target; auth: RelayAuth }
   | { op: "botPolicy"; target: Target; policy: Policy }
   | { op: "issue"; kind: CredentialKind; label: string; bots: readonly Target[]; policy: Policy; expiresAt: number | null }
-  | { op: "rotate" | "revoke" | "disable" | "enable"; target: Target }
+  | { op: "rotate"; target: Target; overlapMinutes?: number }
+  | { op: "revoke" | "disable" | "enable"; target: Target }
   | { op: "credentialPolicy"; target: Target; policy: Policy; expiresAt: number | null; bots: readonly Target[] }
 
 export interface HistoryQuery {
+  outcome?: "attention" | "denied" | "unknown" | "failures"
   offset: number
   limit: number
   botId?: string
@@ -185,6 +203,9 @@ export interface HistoryQuery {
 }
 
 export class Registry extends Context.Service<Registry, {
+  lockdown: (actor: string, scope: "gateway" | "bot" | "credential", id: string,
+    change?: { active: boolean; revision: number }) => Result<{ active: boolean; revision: number }>
+  member: (actor: string) => Result<import("./members.ts").Member | undefined>
   authenticate: (auth: Auth, method: Method) => Result<Access>
   authorize: (auth: Auth, method: Method, chatId: string | null) => Result<Access>
   authorizeQueued: (identity: QueuedIdentity, chatId: string | null) => Result<Access>

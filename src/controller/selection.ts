@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto"
 import { Effect, Redacted, Schema } from "effect"
 import { Keyboard, type Context } from "grammy"
 import { validToken } from "../security/vault.ts"
-import { GatewayError, Registry, Settings } from "../services/contracts.ts"
+import { GatewayError, Registry } from "../services/contracts.ts"
 import { confirm, Operator, type Picker, type Render, type Step } from "./ui.ts"
 
 export const cancelSelection = "Cancel selection"
@@ -16,7 +16,8 @@ export function selection(picker: Picker) {
     keyboard.requestChat("Group", id, { chat_is_channel: false })
       .requestChat("Channel", -id, { chat_is_channel: true })
   } else {
-    keyboard.requestManagedBot("Create bot", id)
+    if (picker.kind === "user") keyboard.requestUsers("Select member", id, { user_is_bot: false, max_quantity: 1 })
+    else keyboard.requestManagedBot("Create bot", id)
   }
   keyboard.row().text(cancelSelection)
   return { id, picker, keyboard }
@@ -38,7 +39,7 @@ const register = Effect.fn("controller.createManagedBot")(function* (
   userId: number, getToken: () => Promise<string>, next: Step,
 ): Render {
   const actor = yield* Operator
-  if (!(yield* Settings).admins.has(actor)) return yield* new GatewayError({ kind: "Forbidden" })
+  if ((yield* (yield* Registry).member(actor))?.role !== "owner") return yield* new GatewayError({ kind: "Forbidden" })
   const token = yield* Effect.tryPromise({
     try: async () => Redacted.make(await getToken()),
     catch: () => new GatewayError({ kind: "Upstream" }),
@@ -64,6 +65,11 @@ export function resolveSelection(
 
   const { picker, id } = request
   if (message.text === cancelSelection) return picker.cancel
+  if (picker.kind === "user") {
+    const users = message.users_shared
+    if (users?.request_id !== id || users.users.length !== 1 || !users.users[0]) return
+    return picker.add(String(users.users[0].user_id))
+  }
   if (picker.kind === "chat") {
     const chat = message.chat_shared
     if (!shared(chat) || Math.abs(chat.request_id) !== id) return

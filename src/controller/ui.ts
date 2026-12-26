@@ -17,6 +17,7 @@ export interface Button {
 }
 
 export type Picker =
+  | { kind: "user"; cancel: Step; add: (userId: string) => Step }
   | { kind: "chat"; cancel: Step; add: (chatId: string) => Step }
   | { kind: "bot"; cancel: Step }
 

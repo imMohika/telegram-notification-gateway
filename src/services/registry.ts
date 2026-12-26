@@ -1,3 +1,4 @@
+import { lookupMember, membership } from "./members.ts"
 import { Effect, Layer, Schema } from "effect"
 import { records } from "../database/records.ts"
 import { GatewayError, Registry, Settings, Telegram, Vault, type AdminCommand } from "./contracts.ts"
@@ -6,15 +7,18 @@ import { authorization } from "./registry/authorization.ts"
 import { botOperations } from "./registry/bots.ts"
 import { credentialOperations } from "./registry/credentials.ts"
 import { exchanges } from "./registry/exchanges.ts"
+import { lockdownControl } from "./registry/reliability.ts"
 import { AdminRequest, invalid, protect } from "./registry/schema.ts"
-import { permits, roleFor } from "./roles.ts"
+import { permits } from "./roles.ts"
 
 const makeRegistry = Effect.gen(function* () {
   const db = yield* records
   const vault = yield* Vault
   const telegram = yield* Telegram
   const settings = yield* Settings
-  const exchange = exchanges(db, vault, settings.admins)
+  yield* membership(db, settings).reconcile
+  const member = (actor: string) => lookupMember(db.sql, settings, actor)
+  const exchange = exchanges(db, vault, settings)
   const bots = botOperations(db, vault, telegram, exchange)
   const credentials = credentialOperations(db, vault, exchange)
 
@@ -22,12 +26,18 @@ const makeRegistry = Effect.gen(function* () {
     const { command } = yield* Schema.decodeUnknownEffect(AdminRequest)({ actor, command: input }).pipe(
       Effect.mapError(invalid),
     )
-    if (!permits(roleFor(settings, actor), command.op)) return yield* new GatewayError({ kind: "Forbidden" })
+    const user = yield* member(actor)
+    if (!permits(user?.role, command.op)) return yield* new GatewayError({ kind: "Forbidden" })
+    if (user?.botIds) {
+      const ids = command.op === "suspend" ? [command.target.id]
+        : command.op === "disable" ? (yield* db.credential(command.target)).botIds : []
+      if (!ids.length || ids.some((id) => !user.botIds!.includes(id))) return yield* new GatewayError({ kind: "Forbidden" })
+    }
     yield* Effect.annotateCurrentSpan({ operation: command.op })
     switch (command.op) {
       case "enroll": return yield* bots.request(actor, command)
       case "issue": return yield* credentials.request(actor, command)
-      case "rotate": return yield* credentials.rotate(actor, command.target)
+      case "rotate": return yield* credentials.rotate(actor, command.target, command.overlapMinutes)
       case "approve":
       case "deny":
         yield* bots.review(actor, command.target, command.op === "approve")
@@ -54,8 +64,10 @@ const makeRegistry = Effect.gen(function* () {
   }, db.sql.withTransaction, protect)
 
   return Registry.of({
+    lockdown: lockdownControl(db, settings),
     ...authorization(db, vault),
-    ...activity(db),
+    ...activity(db, settings),
+    member,
     admin,
     enroll: bots.enroll,
     claim: credentials.claim,
