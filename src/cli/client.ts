@@ -1,5 +1,7 @@
 import { Context, Effect, Layer, Redacted, Schema, Stream } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { decodeEndpoint } from "../inbound/push-endpoint.ts"
+import { pushKeyPattern } from "../inbound/push-signature.ts"
 import { BotToken, validToken } from "../security/vault.ts"
 import type { Secret } from "../services/contracts.ts"
 
@@ -7,12 +9,14 @@ const messages = {
   Origin: "Use an HTTPS origin without credentials, a path, a query or a fragment.",
   Code: "Invalid exchange code. Copy a fresh code from the controller.",
   Token: "Invalid bot token or relay key.",
+  Webhook: "Use a public HTTPS webhook URL on port 443 without credentials or a fragment.",
   Rejected: "The gateway rejected the request. Check the credential, purpose and permissions.",
   Rate: "The gateway is rate limiting requests. Wait before trying again.",
   Transport: "The request was not confirmed. Check the controller before repeating a one-time exchange.",
   InvalidReply: "The gateway returned an unexpected response. Check the controller before retrying.",
   Output: "Cannot create the output file. Choose a new path in a private directory.",
   Lost: "Could not save the issued credential. Check the output file privately. Rotate or revoke if needed.",
+  KeyLost: "Could not save the signing key. Check the file privately. If lost, disable delivery and register again.",
   Input: "Missing secret. Use an interactive terminal or supply the documented environment variable.",
 }
 
@@ -29,6 +33,10 @@ const claimResult = Schema.Struct({ ok: Schema.Literal(true), result: Schema.Str
   token: Schema.Union([relayKey, BotToken]),
 }) })
 const pending = Schema.Struct({ ok: Schema.Literal(true), result: Schema.Struct({ status: Schema.Literal("pending") }) })
+const intakeResult = Schema.Struct({ ok: Schema.Literal(true), result: Schema.Struct({ enabled: Schema.Boolean }) })
+const webhookResult = Schema.Struct({ ok: Schema.Literal(true), result: Schema.Struct({
+  signing_key: Schema.String.check(Schema.isPattern(pushKeyPattern)),
+}) })
 const identity = Schema.Struct({ ok: Schema.Literal(true), result: Schema.Struct({
   is_bot: Schema.Literal(true), id: Schema.Int.check(Schema.isGreaterThan(0)),
 }) })
@@ -45,12 +53,19 @@ type ClientResult<T> = Effect.Effect<T, ClientError>
 export class GatewayClient extends Context.Service<GatewayClient, {
   enroll: (origin: string, code: Secret, token: Secret) => ClientResult<void>
   claim: (origin: string, code: Secret) => ClientResult<Secret>
+  intake: (origin: string, code: Secret, token: Secret) => ClientResult<boolean>
+  webhook: (origin: string, code: Secret, url: Secret) => ClientResult<Secret>
   check: (origin: string, token: Secret, key?: Secret) => ClientResult<number>
 }>()("gateway/cli/GatewayClient") {}
 
+type Exchange =
+  | { purpose: "bots" | "intake"; token: Secret }
+  | { purpose: "webhooks"; url: Secret }
+  | { purpose: "credentials" }
+
 export const GatewayClientLive = Layer.effect(GatewayClient, Effect.gen(function* () {
   const client = HttpClient.withScope(yield* HttpClient.HttpClient)
-  const execute = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest, status: number) {
+  const send = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest, status: number) {
     const response = yield* client.execute(request).pipe(Effect.mapError(() => fail("Transport")))
     if (response.status === 429) return yield* fail("Rate")
     if (response.status >= 400 && response.status < 500) return yield* fail("Rejected")
@@ -66,25 +81,49 @@ export const GatewayClientLive = Layer.effect(GatewayClient, Effect.gen(function
     })
   }, Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
   Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual", credentials: "omit" }),
-  Effect.scoped, Effect.timeoutOrElse({ duration: "25 seconds", orElse: () => Effect.fail(fail("Transport")) }))
+  Effect.scoped)
 
-  const enroll = Effect.fn("GatewayClient.enroll")(function* (base: string, code: Secret, token: Secret) {
+  const execute = (request: HttpClientRequest.HttpClientRequest, status: number, timeoutMs = 25_000) =>
+    send(request, status).pipe(Effect.timeoutOrElse({
+      duration: timeoutMs, orElse: () => Effect.fail(fail("Transport")),
+    }))
+
+  const exchange = Effect.fnUntraced(function* (base: string, code: Secret, input: Exchange) {
     const url = yield* gatewayOrigin(base)
     if (!codePattern(Redacted.value(code))) return yield* fail("Code")
-    if (!validToken(Redacted.value(token))) return yield* fail("Token")
-    const request = HttpClientRequest.post(url + "/exchange/bots").pipe(
+    let request = HttpClientRequest.post(url + "/exchange/" + input.purpose).pipe(
       HttpClientRequest.bearerToken(code),
-      HttpClientRequest.bodyText(JSON.stringify({ token: Redacted.value(token) }), "application/json"),
     )
-    if (!Schema.is(pending)(yield* execute(request, 202))) return yield* fail("InvalidReply")
+    if ("token" in input) {
+      const token = Redacted.value(input.token)
+      if (!validToken(token)) return yield* fail("Token")
+      request = HttpClientRequest.bodyJsonUnsafe(request, { token })
+    } else if ("url" in input) {
+      const endpoint = Redacted.value(input.url)
+      yield* decodeEndpoint(endpoint).pipe(Effect.mapError(() => fail("Webhook")))
+      request = HttpClientRequest.bodyJsonUnsafe(request, { url: endpoint })
+    }
+    // Intake can require two consecutive 15-second Telegram calls.
+    return yield* execute(request, input.purpose === "bots" ? 202 : 200, input.purpose === "intake" ? 35_000 : undefined)
+  })
+  const enroll = Effect.fn("GatewayClient.enroll")(function* (base: string, code: Secret, token: Secret) {
+    const result = yield* exchange(base, code, { purpose: "bots", token })
+    if (!Schema.is(pending)(result)) return yield* fail("InvalidReply")
   })
   const claim = Effect.fn("GatewayClient.claim")(function* (base: string, code: Secret) {
-    const url = yield* gatewayOrigin(base)
-    if (!codePattern(Redacted.value(code))) return yield* fail("Code")
-    const request = HttpClientRequest.post(url + "/exchange/credentials").pipe(HttpClientRequest.bearerToken(code))
-    const result = yield* execute(request, 200)
+    const result = yield* exchange(base, code, { purpose: "credentials" })
     if (!Schema.is(claimResult)(result)) return yield* fail("InvalidReply")
     return Redacted.make(result.result.token)
+  })
+  const intake = Effect.fn("GatewayClient.intake")(function* (base: string, code: Secret, token: Secret) {
+    const result = yield* exchange(base, code, { purpose: "intake", token })
+    if (!Schema.is(intakeResult)(result)) return yield* fail("InvalidReply")
+    return result.result.enabled
+  })
+  const webhook = Effect.fn("GatewayClient.webhook")(function* (base: string, code: Secret, url: Secret) {
+    const result = yield* exchange(base, code, { purpose: "webhooks", url })
+    if (!Schema.is(webhookResult)(result)) return yield* fail("InvalidReply")
+    return Redacted.make(result.result.signing_key)
   })
   const check = Effect.fn("GatewayClient.check")(function* (base: string, token: Secret, key?: Secret) {
     const url = yield* gatewayOrigin(base)
@@ -99,5 +138,5 @@ export const GatewayClientLive = Layer.effect(GatewayClient, Effect.gen(function
     return result.result.id
   })
 
-  return GatewayClient.of({ enroll, claim, check })
+  return GatewayClient.of({ enroll, claim, intake, webhook, check })
 }))
