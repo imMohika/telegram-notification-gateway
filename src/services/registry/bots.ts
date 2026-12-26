@@ -34,7 +34,7 @@ export const botOperations = (
   const enroll = Effect.fn("Registry.enroll")(function* (code: Secret, token: Secret) {
     const raw = Redacted.value(token)
     if (!validToken(raw)) return yield* invalid()
-    const { actor, intent } = yield* exchange.consume(code, "enroll")
+    const { actor, intent, actorRevision } = yield* exchange.consume(code, "enroll")
     if (intent.op !== "enroll") return yield* unauthorized()
     if (raw.startsWith(vault.controllerId + ":")) return yield* invalid()
     const old = yield* replacement(intent)
@@ -46,6 +46,7 @@ export const botOperations = (
     const fingerprint = vault.fingerprint("token", token)
     const ciphertext = intent.mode === "managed" ? yield* vault.encrypt(old?.id ?? id, token) : null
     yield* sql.withTransaction(Effect.gen(function* () {
+      yield* exchange.recheck(actor, actorRevision)
       const current = yield* replacement(intent)
       const now = yield* Clock.currentTimeMillis
       yield* sql`DELETE FROM candidates WHERE expiresAt <= ${now}`

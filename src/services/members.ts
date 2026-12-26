@@ -53,7 +53,7 @@ export function membership({ sql, bot, audit }: Records, settings: Config) {
       WHERE id IN ${sql.in(ids)} AND status <> 'removed' RETURNING id`
     for (const { id } of retired) {
       yield* invalidate(sql, id)
-      yield* audit([...settings.admins][0]!, "member.deployment-override", id)
+      yield* audit("system", "member.deployment-override", id)
     }
     const owners = sql`SELECT id FROM members WHERE status = 'active' AND role = 'owner'`
     const admins = sql.in([...settings.admins])

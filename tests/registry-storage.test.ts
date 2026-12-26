@@ -1,3 +1,5 @@
+import { records } from "../src/database/records.ts"
+import { membership } from "../src/services/members.ts"
 import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync, rmdirSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -9,7 +11,7 @@ import { activityMigration } from "../src/database/activity-migration.ts"
 import { MigrationLive } from "../src/database/migrations.ts"
 import { registryMigration } from "../src/database/registry-migration.ts"
 import { Registry } from "../src/services/contracts.ts"
-import { actor, approve, issue, rejects, request, run, secret, target } from "./registry.fixture.ts"
+import { actor, approve, issue, rejects, request, run, secret, syntheticSettings, target } from "./registry.fixture.ts"
 
 const withFiles = async (body: (filename: string, copy: string) => Promise<void>) => {
   const dir = mkdtempSync(join(tmpdir(), "gateway-registry-"))
@@ -139,3 +141,28 @@ test("a failed migration rolls back schema changes and does not mark any version
     yield* Effect.void.pipe(Effect.provide(MigrationLive))
     expect(yield* sql`SELECT migration_id FROM effect_sql_migrations`).toHaveLength(9)
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:", foreignKeys: true })))))
+
+test("editable members survive restart until a deployment override permanently retires the grant", () =>
+  withFiles(async (file) => {
+    await run(Effect.gen(function* () {
+      const members = membership(yield* records, syntheticSettings(file))
+      yield* members.change(actor, { id: "72", revision: 0, botIds: null, role: "owner", status: "active" })
+    }), file)
+    await run(Effect.gen(function* () {
+      const registry = yield* Registry
+      expect((yield* registry.member("72"))?.revision).toBe(1)
+      yield* registry.admin("72", { op: "enroll", mode: "relay" })
+    }), file)
+    await run(Effect.gen(function* () {
+      const registry = yield* Registry
+      expect((yield* registry.member("72"))?.revision).toBe(0)
+      expect((yield* registry.audits(0, 1))[0]?.actor).toBe("system")
+    }), file, () => {}, new Set([actor, "72"]))
+    await run(Effect.gen(function* () {
+      const registry = yield* Registry
+      expect(yield* registry.member("72")).toBeUndefined()
+      expect((yield* registry.member(actor))?.role).toBe("owner")
+      const sql = yield* SqlClient.SqlClient
+      expect(yield* sql`SELECT id FROM exchanges`).toBeEmpty()
+    }), file)
+  }))

@@ -5,7 +5,7 @@ import { Registry } from "../src/services/contracts.ts"
 import { Reader, membership, type Assignment } from "../src/services/members.ts"
 import { allows, clientAddress, Network, setNetworks } from "../src/services/networks.ts"
 import { processDelivery } from "../src/services/delivery/worker.ts"
-import { fixture, fixtureTokens, provision } from "./http.fixture.ts"
+import { fixture, fixtureTokens, fixtureWithProxies, provision } from "./http.fixture.ts"
 import { actor, approve, issue, rejects, run, secret, syntheticSettings, target } from "./registry.fixture.ts"
 
 const settings = syntheticSettings(":memory:")
@@ -94,4 +94,29 @@ test("HTTP socket address, bot and credential lists intersect and queued work re
     expect(fx.upstream.calls).toBe(before)
     yield* save(actor, "credential", { id: virtual.id, revision: virtual.revision + 1 }, null)
     expect((yield* fx.call("/bot" + keys.virtual + "/getMe")).status).toBe(200)
+  }))))
+
+test("the HTTP listener trusts only the configured forwarding chain on both keyed transports", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* fixtureWithProxies(["127.0.0.1", "2001:db8:1::/64"])
+    const keys = yield* provision(fx)
+    const snapshot = yield* fx.registry.snapshot()
+    const keyed = snapshot.bots.find((bot) => bot.telegramId === "102")!
+    const grant = snapshot.credentials.find((key) => key.kind === "relay")!
+    const save = setNetworks(yield* records.pipe(Effect.provideContext(fx.context)), settings)
+    yield* save(actor, "bot", keyed, ["2001:db8:2::/64"])
+    yield* save(actor, "credential", grant, ["2001:db8:2::3", "192.0.2.1"])
+    const path = "/bot" + fixtureTokens.keyed + "/getMe"
+    const before = fx.upstream.calls
+    for (const value of [
+      "2001:db8:2::3", "2001:db8:2::3, 10.1.1.1", "2001:db8:2::3, 10.1.1.1, 2001:db8:1::2",
+      "192.0.2.1, 2001:db8:1::2", "2001:db8:2::4, 2001:db8:1::2",
+    ]) {
+      expect((yield* fx.call("/r/" + keys.relay + path, { headers: { "x-forwarded-for": value } })).status).toBe(403)
+    }
+    expect(fx.upstream.calls).toBe(before)
+    const headers = { "x-forwarded-for": "2001:db8:2::3, 2001:db8:1::2" }
+    expect((yield* fx.call("/r/" + keys.relay + path, { headers })).status).toBe(200)
+    expect((yield* fx.call(path, { headers: { ...headers, authorization: "Bearer " + keys.relay } })).status).toBe(200)
+    expect(fx.logs.some((s) => s.includes("2001:db8"))).toBeFalse()
   }))))

@@ -87,12 +87,12 @@ export class TelegramDouble {
   }, { preconnect: fetch.preconnect })
 }
 
-export const fixture = Effect.gen(function* () {
+export const fixtureWithProxies = (trustedProxies: readonly string[]) => Effect.gen(function* () {
   const directory = yield* Effect.acquireRelease(
     Effect.promise(() => mkdtemp(join(tmpdir(), "gateway-suite-"))),
     (path) => Effect.promise(() => rm(path, { recursive: true, force: true, maxRetries: 3 })),
   )
-  const settings = syntheticSettings(join(directory, "gateway.sqlite"))
+  const settings = { ...syntheticSettings(join(directory, "gateway.sqlite")), trustedProxies }
   const upstream = new TelegramDouble()
   const logs: string[] = []
   const spans: Tracer.Span[] = []
@@ -120,6 +120,7 @@ export const fixture = Effect.gen(function* () {
   return { directory, upstream, origin, logs, spans, registry, context, call }
 })
 
+export const fixture = fixtureWithProxies([])
 export type Fixture = Effect.Success<typeof fixture>
 
 export const provision = Effect.fnUntraced(function* (fx: Fixture) {
