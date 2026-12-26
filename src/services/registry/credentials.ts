@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { Clock, Effect } from "effect"
 import type { BotRow, Records } from "../../database/records.ts"
 import type { AdminCommand, CredentialKind, Secret, Target, Vault } from "../contracts.ts"
+import { incident } from "../incidents.ts"
 import type { Exchanges } from "./exchanges.ts"
 import { invalid, protect, unauthorized } from "./schema.ts"
 
@@ -41,14 +42,14 @@ export const credentialOperations = (db: Records, vault: Vault["Service"], excha
     return yield* exchange.issueCode(actor, command)
   })
 
-  const rotate = Effect.fnUntraced(function* (actor: string, target: Target) {
+  const rotate = Effect.fnUntraced(function* (actor: string, target: Target, overlapMinutes = 0) {
     const current = yield* db.credential(target)
     if (current.status !== "active") return yield* invalid()
     const bots = yield* Effect.forEach(current.botIds, (id) =>
       db.bot(id).pipe(Effect.map((row) => ({ id: row.id, revision: row.revision }))),
     )
     yield* targets(current.kind, bots, current.expiresAt)
-    return yield* exchange.issueCode(actor, { op: "rotate", target, bots })
+    return yield* exchange.issueCode(actor, { op: "rotate", target, bots, overlapMinutes })
   })
 
   // Validate against today's rows while holding the same write transaction as
@@ -74,9 +75,15 @@ export const credentialOperations = (db: Records, vault: Vault["Service"], excha
       yield* bind(id, bots)
       yield* audit(actor, "issue", id, { bots: intent.bots, policy: intent.policy, expiresAt: intent.expiresAt })
     } else {
-      yield* sql`UPDATE credentials SET fingerprint = ${fingerprint}, updatedAt = ${now},
+      const overlap = intent.overlapMinutes ?? 0
+      const until = Math.min(now + overlap * 60_000, grant.expiresAt ?? Infinity)
+      yield* sql`UPDATE credentials SET
+        previousFingerprint = CASE WHEN ${overlap} > 0 THEN fingerprint ELSE NULL END,
+        previousUntil = ${until}, previousUsed = currentUsed, currentUsed = NULL,
+        fingerprint = ${fingerprint}, updatedAt = ${now},
         revision = revision + 1, lastUsed = NULL WHERE id = ${intent.target.id}`
-      yield* audit(actor, "rotate", intent.target.id)
+      yield* audit(actor, "rotate", intent.target.id, { previousUntil: until })
+      yield* incident(sql, "credential_rotated", null, intent.target.id)
     }
     return secret
   }, sql.withTransaction, protect, Effect.mapError((error) =>
@@ -103,6 +110,7 @@ export const credentialOperations = (db: Records, vault: Vault["Service"], excha
       const status = { enable: "active", disable: "disabled", revoke: "revoked" }[command.op]
       if (current.status === status) return yield* invalid()
       yield* sql`UPDATE credentials SET status = ${status},
+        previousFingerprint = CASE WHEN ${status} = 'revoked' THEN NULL ELSE previousFingerprint END,
         updatedAt = ${now}, revision = revision + 1 WHERE id = ${id}`
     }
     yield* audit(actor, command.op, id, command)

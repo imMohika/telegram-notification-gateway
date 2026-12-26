@@ -45,9 +45,13 @@ const Issue = Schema.Struct({
   kind: Kind,
   ...Grant,
 })
-const Rotation = Schema.Struct({
+const RotationRequest = {
   op: Schema.Literal("rotate"),
   target: Target,
+  overlapMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_080 }))),
+}
+const Rotation = Schema.Struct({
+  ...RotationRequest,
   bots: Targets,
 })
 export const Intent = Schema.Union([Enroll, Issue, Rotation])
@@ -57,8 +61,9 @@ export const AdminRequest = Schema.Struct({
   command: Schema.Union([
     Enroll,
     Issue,
+    Schema.Struct(RotationRequest),
     Schema.Struct({
-      op: Schema.Literals(["approve", "deny", "retire", "suspend", "activate", "rotate", "revoke", "disable", "enable"]),
+      op: Schema.Literals(["approve", "deny", "retire", "suspend", "activate", "revoke", "disable", "enable"]),
       target: Target,
     }),
     Schema.Struct({ op: Schema.Literal("auth"), target: Target, auth: RelayAuth }),

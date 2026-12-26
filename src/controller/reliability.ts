@@ -1,0 +1,82 @@
+import { Clock, Effect, Schema } from "effect"
+import { GatewayError, Registry, Settings, type CredentialRecord } from "../services/contracts.ts"
+import { back, button, confirm, Operator, prompt, target, timestamp, type Render, type Step } from "./ui.ts"
+
+type Scope = "gateway" | "bot" | "credential"
+
+export const lockdown = Effect.fn("controller.lockdown")(function* (
+  scope: Scope, id: string, previous: Step,
+): Render {
+  const registry = yield* Registry
+  const actor = yield* Operator
+  const { active, revision } = yield* registry.lockdown(actor, scope, id)
+  const name = scope === "gateway" ? "Entire gateway" : `${scope} · ${id.slice(0, 8)}`
+  const verb = active ? "End lockdown" : "Start lockdown"
+  const consequences = active
+    ? "Allow requests again under current policies and any other lockdowns. Cancelled sends stay cancelled."
+    : "Block consumer requests and button delivery. Cancel queued sends in this scope permanently. In-flight requests may finish. Owner controls stay available."
+  const apply = Effect.gen(function* () {
+    yield* registry.lockdown(actor, scope, id, { active: !active, revision })
+    return {
+      text: name + (active ? "\nLockdown ended. Check Activity before resending." : "\nLockdown active. Review access before recovery."),
+      rows: [[button("Review lockdown", lockdown(scope, id, previous))], [back(previous)]],
+    }
+  })
+  return {
+    text: `${name}\nLockdown · ${active ? "Active" : "Off"}\n\n${consequences}`,
+    rows: [
+      [button(verb, confirm(`${verb}?\n${name}\n\n${consequences}`, apply, previous))],
+      [back(previous)],
+    ],
+  }
+})
+
+const issue = Effect.fn("controller.rotate")(function* (
+  credential: CredentialRecord, previous: Step, overlapMinutes: number,
+): Render {
+  const code = yield* (yield* Registry).admin(yield* Operator, {
+    op: "rotate", target: target(credential), overlapMinutes,
+  })
+  if (!code) return yield* new GatewayError({ kind: "Unavailable" })
+  const { publicOrigin } = yield* Settings
+  return {
+    code,
+    text: [
+      "One-time credential claim",
+      "POST " + publicOrigin + "/exchange/credentials",
+      "Use the code as a bearer token within 5 minutes. Send no body. Store result.token securely. Never paste it in chat.",
+      overlapMinutes
+        ? `The old credential stays valid for ${overlapMinutes} minutes after redemption, subject to expiry and revocation.`
+        : "The old credential stops working on redemption. Revoke it immediately if compromised.",
+    ].join("\n\n"),
+    rows: [[button("View credentials", previous)]],
+  }
+})
+
+const minutes = Schema.is(Schema.String.check(Schema.isPattern(/^[1-9]\d{0,4}$/)))
+
+export const rotateCredential = Effect.fn("controller.rotateCredential")(function* (
+  credential: CredentialRecord, previous: Step, overlapMinutes = 0,
+): Render {
+  const now = yield* Clock.currentTimeMillis
+  const existing = (credential.previousUntil ?? 0) > now
+  const custom = prompt("Send the overlap in whole minutes, from 1 to 10080 (7 days).",
+    previous, (value) => minutes(value) && Number(value) <= 10_080
+      ? rotateCredential(credential, previous, Number(value))
+      : Effect.fail(new GatewayError({ kind: "BadRequest" })))
+  return {
+    text: [
+      `Rotate ${credential.label}? · ${credential.id.slice(0, 8)}`,
+      "Current version last authorized · " + timestamp(credential.currentUsed ?? null),
+      credential.previousUntil != null && "Previous version last authorized · " + timestamp(credential.previousUsed ?? null),
+      existing && "Prior overlap ends " + timestamp(credential.previousUntil!) + ". Another claim will end it early.",
+      overlapMinutes ? `On claim, allow both versions for ${overlapMinutes} minutes, subject to expiry. Permissions, limits and callbacks are shared.`
+        : "Replace the credential immediately on claim. Pending sends using retired versions will fail.",
+      "For a suspected leak, revoke immediately. A rotation code alone changes nothing.",
+    ].filter(Boolean).join("\n\n"),
+    rows: [
+      [button("Confirm", issue(credential, previous, overlapMinutes)), button("Cancel", previous)],
+      [button("Set overlap", custom), ...(overlapMinutes ? [button("No overlap", rotateCredential(credential, previous))] : [])],
+    ],
+  }
+})

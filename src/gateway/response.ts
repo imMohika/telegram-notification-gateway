@@ -30,9 +30,9 @@ export function localFailure(error: GatewayError) {
 }
 
 // Allowlist response metadata. Upstream cookies and transport headers stay private.
-export function protectResponse(response: Response, requestId: string) {
+export function protectResponse(response: Response, requestId: string, metrics = false) {
   const headers = new Headers({
-    "Content-Type": "application/json; charset=utf-8",
+    "Content-Type": metrics ? "text/plain; version=0.0.4; charset=utf-8" : "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Request-Id": requestId,

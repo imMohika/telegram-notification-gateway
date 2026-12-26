@@ -49,7 +49,10 @@ export const grants = (sql: SqlClient.SqlClient, controllerId: string) => Effect
     LEFT JOIN bindings x ON x.botId = b.id AND x.credentialId = ${credentialId}
     LEFT JOIN credentials c ON c.id = x.credentialId
     LEFT JOIN callback_channels d ON d.botId = b.id AND d.owner = ${credentialId ?? ""}
-    WHERE b.id = ${botId} AND b.telegramId <> ${controllerId} AND b.status = 'active' AND i.state = 'active' AND (
+    WHERE b.id = ${botId} AND b.telegramId <> ${controllerId} AND b.status = 'active' AND i.state = 'active'
+    AND NOT EXISTS (SELECT 1 FROM lockdowns WHERE active = 1 AND (scope = 'gateway'
+      OR (scope = 'bot' AND target = b.id) OR (scope = 'credential' AND target = c.id)))
+    AND (
       (${credentialId} IS NULL AND b.mode = 'relay' AND b.relayAuth = 'token_only')
       OR (c.id = ${credentialId} AND c.status = 'active' AND (c.expiresAt IS NULL OR c.expiresAt > ${now})
         AND ((b.mode = 'managed' AND c.kind = 'virtual' AND x.tokenRevision IS NULL)

@@ -33,6 +33,9 @@ const Credential = Schema.Struct({
   policy: PolicyJson,
   expiresAt: Schema.NullOr(Schema.Int),
   lastUsed: Schema.NullOr(Schema.Int),
+  currentUsed: Schema.NullOr(Schema.Int),
+  previousUsed: Schema.NullOr(Schema.Int),
+  previousUntil: Schema.NullOr(Schema.Int),
   botIds: Schema.fromJsonString(Schema.Array(Schema.String)),
 })
 
@@ -44,6 +47,7 @@ export const records = Effect.gen(function* () {
   const bots = sql`SELECT id, telegramId, username, mode, relayAuth, status, revision,
     tokenRevision, policy FROM bots`
   const credentials = sql`SELECT id, kind, label, status, revision, policy, expiresAt, lastUsed,
+    currentUsed, previousUsed, previousUntil,
     (SELECT json_group_array(botId) FROM bindings WHERE credentialId = c.id) AS botIds
     FROM credentials c`
 
