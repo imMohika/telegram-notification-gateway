@@ -77,8 +77,10 @@ export const records = Effect.gen(function* () {
 
   const audit = Effect.fnUntraced(function* (actor: string, action: string, target: string, changes?: object) {
     const at = yield* Clock.currentTimeMillis
+    // Keep configured text out of audit history, including nested policy changes.
+    const summary = changes ? JSON.stringify(changes, (key, value) => key === "templates" ? "[configured]" : value) : null
     yield* sql`INSERT INTO audit (at, actor, action, target, changes)
-      VALUES (${at}, ${actor}, ${action}, ${target}, ${changes ? JSON.stringify(changes) : null})`
+      VALUES (${at}, ${actor}, ${action}, ${target}, ${summary})`
   })
 
   return {

@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { GatewayError, methods, type Method, type Payload } from "../services/contracts.ts"
 import { invalid, mediaType, oversized, readJson, readText, strictJson, textLimit } from "./json.ts"
 import { decodeFields } from "./schema.ts"
+import { inspect } from "./inspection.ts"
 import { readMultipart, type Upload } from "./uploads.ts"
 
 const methodByName = new Map(methods.map((method) => [method.toLowerCase(), method]))
@@ -10,7 +11,7 @@ export function readMethod(name: string) {
   return method ? Effect.succeed(method) : Effect.fail(new GatewayError({ kind: "Forbidden" }))
 }
 
-const jsonFields = new Set(["entities", "link_preview_options", "caption_entities", "media", "reply_parameters"])
+const jsonFields = new Set(["entities", "link_preview_options", "caption_entities", "media", "reply_parameters", "variables"])
 const booleanFields = new Set([
   "disable_notification", "disable_web_page_preview", "protect_content", "disable_content_type_detection",
   "show_caption_above_media", "has_spoiler",
@@ -121,6 +122,14 @@ function validateAttachments(input: Decoded, files: ReadonlyMap<string, Upload>)
 
 export const parsePayload = Effect.fn("Telegram.parsePayload")(function* (request: Request, method: Method) {
   const { fields, files, direct } = yield* readFields(request, method)
+  return yield* preparePayload(method, fields, files, direct)
+})
+
+// The simulator uses the same decoding, normalization and inspection as HTTP.
+export const preparePayload = Effect.fnUntraced(function* (
+  method: Method, fields: Record<string, unknown>,
+  files: ReadonlyMap<string, Upload> = new Map(), direct: ReadonlySet<string> = new Set(),
+): Effect.fn.Return<Payload, GatewayError> {
   const input = yield* decodeFields(method, fields)
   if (!validateAttachments(input, files)) return yield* invalid()
   if (!("chat_id" in input)) return { chatId: null, units: 0, body: null } satisfies Payload
@@ -130,11 +139,17 @@ export const parsePayload = Effect.fn("Telegram.parsePayload")(function* (reques
   const units = "media" in input ? input.media.length : 1
   const data = { ...input, chat_id: chatId }
 
-  if (!files.size) return { chatId, units, body: JSON.stringify(data) } satisfies Payload
+  const attributes = {
+    chatId, units,
+    inspection: inspect(input, files),
+    ...("message_id" in input ? { messageId: input.message_id } : {}),
+    ...("message_thread_id" in input ? { threadId: input.message_thread_id } : {}),
+  }
+  if (!files.size) return { ...attributes, body: JSON.stringify(data) }
   const body = new FormData()
   for (const [key, value] of Object.entries(data)) {
     if (!direct.has(key)) body.append(key, typeof value === "string" ? value : JSON.stringify(value))
   }
   for (const [key, file] of files) body.append(key, file.blob, file.name)
-  return { chatId, units, body } satisfies Payload
+  return { ...attributes, body }
 })

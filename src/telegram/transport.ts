@@ -13,6 +13,11 @@ const botIdentity = Schema.Struct({
   username: Schema.NonEmptyString,
   is_bot: Schema.Literal(true),
 })
+const sentMessage = Schema.Struct({
+  chat: Schema.Struct({ id: Schema.Int }),
+  message_id: Schema.Int.check(Schema.isGreaterThan(0)),
+  message_thread_id: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+})
 const envelope = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), result: Schema.Unknown }),
   Schema.Struct({ ok: Schema.Literal(false), error_code: Schema.Int, description: Schema.String }),
@@ -85,7 +90,13 @@ export const TelegramLive = Layer.effect(Telegram, Effect.gen(function* () {
     const { bytes, status, json, retryAfter } = yield* dispatch(token, method, payload)
     const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" })
     if (retryAfter && /^\d+$/.test(retryAfter)) headers.set("retry-after", retryAfter)
-    return Object.assign(new Response(bytes, { status, headers }), { telegramOk: json.ok })
+    // Retain only the identifiers needed to authorize subsequent text edits.
+    const sent = method === "sendMessage" && json.ok
+      ? Schema.decodeUnknownOption(sentMessage)(json.result)
+      : undefined
+    return Object.assign(new Response(bytes, { status, headers }), {
+      telegramOk: json.ok, ...(sent?._tag === "Some" ? { sentMessage: sent.value } : {}),
+    })
   })
 
   const verify = Effect.fn("Telegram.verify")(function* (token: Secret) {

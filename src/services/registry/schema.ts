@@ -29,7 +29,11 @@ const Targets = Schema.Array(Target).check(
   Schema.isBetweenLength(1, 50),
   Schema.makeFilter((targets) => new Set(targets.map((target) => target.id)).size === targets.length),
 )
-const Grant = { bots: Targets, policy: Policy, expiresAt: Schema.NullOr(Positive) }
+const Grant = {
+  bots: Targets,
+  policy: Policy.check(Schema.makeFilter((policy) => policy.templates === undefined)),
+  expiresAt: Schema.NullOr(Positive),
+}
 const Enroll = Schema.Struct({
   op: Schema.Literal("enroll"),
   mode: Mode,
@@ -80,7 +84,7 @@ export const Entry = Schema.Struct({
   botId: Schema.NullOr(Schema.NonEmptyString),
   credentialId: Schema.NullOr(Schema.NonEmptyString),
   method: Schema.NullOr(Method),
-  outcome: Schema.Literals(["accepted", "rejected", "denied", "unknown", "failed"]),
+  outcome: Schema.Literals(["accepted", "rejected", "denied", "unknown", "failed", "queued", "replayed"]),
   status: Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 })),
   durationMs: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
   category: Schema.NullOr(Schema.Literals(Object.keys(failures))),

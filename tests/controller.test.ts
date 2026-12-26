@@ -62,6 +62,7 @@ function fixture() {
     prune: () => Effect.void,
     authenticate: () => Effect.die("Unexpected client authentication"),
     authorize: () => Effect.die("Unexpected client authorization"),
+    authorizeQueued: () => Effect.die("Unexpected queued authorization"),
     enroll: () => Effect.die("Unexpected enrollment submission"),
     claim: () => Effect.die("Unexpected credential redemption"),
   }))

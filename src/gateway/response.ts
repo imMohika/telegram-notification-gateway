@@ -6,6 +6,7 @@ const descriptions: Record<keyof typeof failures, string> = {
   Forbidden: "Forbidden: operation not permitted",
   NotFound: "Not Found",
   MethodNotAllowed: "Method Not Allowed",
+  Conflict: "Conflict: idempotency key cannot be reused for this request",
   TooLarge: "Request Entity Too Large",
   UnsupportedMedia: "Unsupported Media Type",
   RateLimited: "Too Many Requests",

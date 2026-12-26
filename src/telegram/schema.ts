@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import type { Method } from "../services/contracts.ts"
+import { TemplateName, Variables } from "../services/rules.ts"
 import { invalid } from "./json.ts"
 
 const optional = Schema.optionalKey
@@ -124,9 +125,20 @@ const album = Schema.Array(albumItem).check(
   })),
 )
 
+// Templates produce plain text. Restrict the input so a caller cannot supply
+// alternate content, an arbitrary preview URL or formatting around the result.
+const templateMessage = Schema.Struct({
+  chat_id: chat,
+  message_thread_id: optional(positive),
+  disable_notification: flag,
+  protect_content: flag,
+  template: TemplateName,
+  variables: optional(Variables),
+})
+
 const schemas = {
   getMe: Schema.Struct({}).check(Schema.makeFilter((fields) => Object.keys(fields).length === 0)),
-  sendMessage: Schema.Struct({ ...sendOptions, ...formatting }),
+  sendMessage: Schema.Union([Schema.Struct({ ...sendOptions, ...formatting }), templateMessage]),
   sendPhoto: Schema.Struct({ ...sendOptions, ...photoOptions, photo: media }),
   sendDocument: Schema.Struct({ ...sendOptions, ...documentOptions, document: media }),
   sendMediaGroup: Schema.Struct({ ...sendOptions, media: album }),

@@ -13,7 +13,7 @@ interface Charge {
 }
 
 export class Limits extends Context.Service<Limits, {
-  reserve: (access: Access, payload: Payload) => Result<void>
+  reserve: (access: Pick<Access, "botId" | "credentialId" | "botLimit" | "credentialLimit">, payload: Payload) => Result<void>
   exchange: Result<void>
   withUploadSlot: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E | GatewayError, R>
 }>()("gateway/Limits") {}
