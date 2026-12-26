@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { join } from "node:path"
 import { BunServices } from "@effect/platform-bun"
-import { ConfigProvider, Effect, FileSystem, Layer, Redacted } from "effect"
+import { ConfigProvider, Console, Effect, FileSystem, Layer, Redacted } from "effect"
 import { Command } from "effect/cli"
 import { FetchHttpClient } from "effect/http"
 import { GatewayClient, GatewayClientLive } from "../src/cli/client.ts"
@@ -30,8 +30,12 @@ test("CLI enrolls, claims exactly once to a new file and authenticates both cred
     const ctx = yield* Layer.build(clientLayer(transport))
     const gateway = yield* Effect.service(GatewayClient).pipe(Effect.provideContext(ctx))
     const fs = yield* Effect.service(FileSystem.FileSystem).pipe(Effect.provideContext(ctx))
+    const output: string[] = []
+    const capture = (...args: unknown[]) => { output.push(String(args)) }
+    const terminal = { ...(yield* Console.Console), log: capture, error: capture }
     const run = (options: string[], env: Record<string, string>) =>
       Command.runWith(tng, { version: "test", renderErrors: false })([...options, "--origin", base]).pipe(
+        Effect.provideService(Console.Console, terminal),
         Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
         Effect.provideContext(ctx),
       )
@@ -72,6 +76,12 @@ test("CLI enrolls, claims exactly once to a new file and authenticates both cred
         yield* run(["check", "--keyed"], { ...fields, TELEGRAM_TOKEN: real })
       }
       expect((yield* Effect.flip(gateway.claim(base, claim))).kind).toBe("Rejected")
+      const transcript = output.join("\n")
+      for (const value of [real, Redacted.value(enrollment), Redacted.value(claim), fields.TELEGRAM_TOKEN,
+        fields.TELEGRAM_RELAY_KEY]) {
+        if (value) expect(transcript.includes(value)).toBeFalse()
+      }
+      expect(transcript).toContain("No notification was sent.")
     }
     expect(fx.upstream.calls).toBe(4)
     expect(fx.upstream.leakedHeader).toBeFalse()
