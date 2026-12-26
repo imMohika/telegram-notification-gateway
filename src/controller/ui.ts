@@ -1,5 +1,6 @@
 import { Context, DateTime, Effect, Schema } from "effect"
 import { ChatIds, CredentialLabel, Rate } from "../services/contracts.ts"
+import { describeRules, intersectRules } from "../services/policy.ts"
 import type {
   BotRecord, CredentialRecord, GatewayError, Policy, Registry, Secret, Settings, Target,
 } from "../services/contracts.ts"
@@ -15,10 +16,15 @@ export interface Button {
   next: Step
 }
 
+export type Picker =
+  | { kind: "chat"; cancel: Step; add: (chatId: string) => Step }
+  | { kind: "bot"; cancel: Step }
+
 export interface Page {
   text: string
   rows: readonly (readonly Button[])[]
   code?: Secret
+  picker?: Picker
   input?: (value: string) => Step
 }
 
@@ -50,6 +56,18 @@ export const prompt = (
   input: (value: string) => Step,
 ): Step => Effect.succeed({ text, rows: [[button("Cancel", cancel)]], input })
 
+export const pickChat = (cancel: Step, add: (chatId: string) => Step): Step => Effect.succeed({
+  text: "Choose a group or channel to add to this draft. The sending bot still needs permission to post there.",
+  rows: [],
+  picker: { kind: "chat", cancel, add },
+})
+
+export const createBot = (cancel: Step): Step => Effect.succeed({
+  text: "Use Telegram to create a new bot managed by this controller. Review its identity before registration.",
+  rows: [],
+  picker: { kind: "bot", cancel },
+})
+
 export const validLabel = Schema.is(CredentialLabel)
 export const validRate = Schema.is(Rate)
 export const validDays = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 })))
@@ -64,7 +82,8 @@ export function describe(policy: Policy) {
   return [
     `Methods · ${policy.methods.join(", ") || "None"}`,
     `Destinations · ${chats}`,
-    `Limit · ${policy.limit} requests/min`,
+    `Limit · ${policy.limit} units/min`,
+    ...describeRules(policy),
   ].join("\n")
 }
 
@@ -77,6 +96,7 @@ export function effectivePolicy(bot: BotRecord, credential: Policy): Policy {
     destinations: anyBot && !narrowed ? "any" : "allowlist",
     chats: !narrowed ? allowed.chats : credential.chats.filter((id) => anyBot || allowed.chats.includes(id)),
     limit: Math.min(allowed.limit, credential.limit),
+    ...intersectRules(allowed, credential),
   }
 }
 

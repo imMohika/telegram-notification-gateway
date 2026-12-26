@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { Effect, Fiber, Layer, Logger, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { Bot } from "grammy"
+import type { ChatShared, ManagedBotCreated } from "grammy/types"
 import { pollController, wireController } from "../src/controller/index.ts"
 import {
   GatewayError, Registry, Settings, methods, type Activity, type AdminCommand, type BotRecord,
@@ -10,12 +11,13 @@ import {
 import { actor as admin, rejects, run, secret } from "./registry.fixture.ts"
 import { fixture as httpFixture, fixtureTokens } from "./http.fixture.ts"
 
-const robot = { id: 700, is_bot: true as const, first_name: "Controller", username: "controller_bot" }
+const robot = { id: 700, is_bot: true as const, first_name: "Controller", username: "controller_bot", can_manage_bots: true }
 const user = (id: number) => ({ id, first_name: "Test", is_bot: false })
 const chat = (id: number) => ({ type: "private" as const, id, first_name: "Test" })
 
 const settings = Layer.succeed(Settings, Settings.of({
-  admins: new Set([admin, "43"]), publicOrigin: "https://gateway.example",
+  admins: new Set([admin, "43"]), operators: new Set(["44"]), viewers: new Set(["45"]),
+  publicOrigin: "https://gateway.example",
   controllerToken: Redacted.make("700:offline"), host: "127.0.0.1", port: 0, databasePath: ":memory:",
   hmacKey: Redacted.make("unused"), encryptionKey: Redacted.make("unused"),
 }))
@@ -46,7 +48,7 @@ function fixture() {
     snapshot: () => Effect.succeed(snapshot),
     ready: () => Effect.void,
     admin: (actor, command) => Effect.gen(function* () {
-      expect(actor).toBe(admin)
+      expect(actor === admin || (actor === "44" && ["suspend", "disable"].includes(command.op))).toBe(true)
       if ("target" in command && command.target.id === managed.id && command.target.revision !== managed.revision) {
         return yield* new GatewayError({ kind: "Forbidden" })
       }
@@ -72,15 +74,22 @@ function fixture() {
 interface View {
   message_id: number
   text: string
-  reply_markup: { inline_keyboard: Array<Array<{
-    text: string; callback_data?: string; copy_text?: { text: string }
-  }>> }
+  reply_markup: {
+    inline_keyboard: Array<Array<{ text: string; callback_data?: string; copy_text?: { text: string } }>>
+    keyboard?: Array<Array<{
+      text: string
+      request_chat?: { request_id: number; chat_is_channel: boolean }
+      request_managed_bot?: { request_id: number }
+    }>>
+    remove_keyboard?: boolean
+  }
 }
 
 const harness = Effect.fn("test.controller")(function* (registry?: Registry["Service"]) {
   const data = fixture()
   const views: View[] = []
   const calls: string[] = []
+  const managed = { requested: [] as number[], token: fixtureTokens.managed }
   const poll = { inFlight: 0, max: 0, starts: 0, stopped: 0, conflict: false, started: Promise.withResolvers<void>() }
   let update = 0
   let messageId = 10
@@ -92,6 +101,10 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
         calls.push(method)
         const ok = (result: unknown) => Response.json({ ok: true, result })
         if (method === "getMe") return ok(robot)
+        if (method === "getManagedBotToken") {
+          managed.requested.push((await req.json() as { user_id: number }).user_id)
+          return ok(managed.token)
+        }
         if (method === "answerCallbackQuery") return ok(true)
         if (method === "getUpdates") {
           if (poll.conflict) {
@@ -142,6 +155,13 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
         entities: text.startsWith("/") ? [{ type: "bot_command", offset: 0, length: text.length }] : [],
       },
     }))
+  const service = (
+    content: { chat_shared: ChatShared } | { managed_bot_created: ManagedBotCreated },
+    actor = Number(admin), id?: number,
+  ) => Effect.promise(() => bot.handleUpdate({
+    update_id: ++update,
+    message: { date: 1, message_id: id ?? ++messageId, from: user(actor), chat: chat(actor), ...content },
+  }))
   const lookup = (label: string) => {
     const key = last().reply_markup.inline_keyboard.flat().find((entry) => entry.text === label)
     if (!key?.callback_data) throw new Error(`Missing menu action "${label}"`)
@@ -155,9 +175,195 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
         message: { message_id, date: 1, chat: chat(actor), from: robot },
       },
     }))
-  const choose = (label: string) => press(lookup(label))
-  return { ...data, bot, poll, views, calls, last, send, press, lookup, choose }
+  const choose = (label: string, actor = Number(admin)) => press(lookup(label), actor)
+  const buttons = () => last().reply_markup.inline_keyboard.flat().map((button) => button.text)
+  return { ...data, bot, poll, views, calls, last, send, press, lookup, choose, buttons, service, managedToken: managed }
 })
+
+test("viewers can inspect and operators can contain incidents without gaining owner privileges", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    for (const actor of [45, 44]) {
+      const choose = (label: string) => t.choose(label, actor)
+      yield* t.send("/start", actor)
+      expect(t.last().text).toContain(actor === 45 ? "viewer" : "operator")
+      yield* choose("Managed bots")
+      expect(t.buttons()).not.toContain("Add bot")
+      expect(t.buttons()).not.toContain("Create with Telegram")
+      yield* choose("@managed_bot · active")
+      expect(t.buttons()).not.toContain("Replace token")
+      expect(t.buttons()).not.toContain("Permissions")
+      expect(t.buttons()).not.toContain("Retire")
+      expect(t.buttons().includes("Suspend")).toBe(actor === 44)
+      if (actor === 44) {
+        yield* choose("Suspend")
+        yield* t.press(t.lookup("Confirm"), 45)
+        expect(t.changes.length).toBe(0)
+        yield* choose("Confirm")
+      }
+      yield* choose("Home")
+      yield* choose("Credentials")
+      expect(t.buttons()).not.toContain("New relay key")
+      yield* choose("Monitoring · active")
+      expect(t.buttons()).toContain("Simulate")
+      expect(t.buttons()).not.toContain("Revoke")
+      expect(t.buttons()).not.toContain("Rotate")
+      expect(t.buttons().includes("Disable")).toBe(actor === 44)
+      if (actor === 44) {
+        yield* choose("Disable")
+        yield* choose("Confirm")
+      }
+    }
+    expect(t.changes.map(({ op }) => op)).toEqual(["suspend", "disable"])
+  }).pipe(Effect.scoped)))
+
+test("native chat picks are single-use, owner-bound drafts and require a separate policy confirmation", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    yield* t.send("/start")
+    yield* t.choose("Managed bots")
+    yield* t.choose("@managed_bot · active")
+    yield* t.choose("Permissions")
+    yield* t.choose("Pick a chat")
+    const prompt = t.last()
+    const [group, channel] = prompt.reply_markup.keyboard![0]!
+    expect(group?.request_chat?.chat_is_channel).toBe(false)
+    expect(channel?.request_chat?.chat_is_channel).toBe(true)
+    const request_id = channel!.request_chat!.request_id
+    expect(request_id).not.toBe(group?.request_chat?.request_id)
+    const share = (id: number, chat_id = -1002026) => ({ chat_shared: { request_id: id, chat_id } })
+    yield* t.service(share(0))
+    yield* t.service(share(request_id), 43)
+    yield* t.service(share(request_id, 44))
+    yield* t.service(share(request_id), Number(admin), prompt.message_id)
+    expect(t.last()).toBe(prompt)
+    yield* t.service(share(request_id))
+    expect(t.views.at(-2)?.reply_markup.remove_keyboard).toBe(true)
+    expect(t.last().text).toContain("-123, -1002026")
+    yield* t.service(share(request_id, -1004050))
+    expect(t.last().text).not.toContain("-1004050")
+    yield* t.choose("Pick a chat")
+    yield* t.send("Cancel selection")
+    expect(t.last().text).toContain("-123, -1002026")
+    yield* t.choose("Review changes")
+    expect(t.changes.length).toBe(0)
+    yield* t.choose("Confirm")
+    const change = t.changes.at(-1)
+    if (change?.op !== "botPolicy") throw new Error("Expected a policy update")
+    expect(change.policy.chats).toEqual(["-123", "-1002026"])
+  }).pipe(Effect.scoped)))
+
+const created = (id: number) => ({
+  managed_bot_created: { bot: { id, is_bot: true, first_name: "Fixture", username: "fixture_bot" } },
+})
+
+test("Telegram-managed creation verifies the selected token and waits for separate owner approval", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const registry = yield* Registry
+    const t = yield* harness(registry)
+    yield* t.service(created(103))
+    yield* t.send("/start")
+    yield* t.choose("Managed bots")
+    yield* t.choose("Create with Telegram")
+    const prompt = t.last()
+    expect(prompt.reply_markup.keyboard?.[0]?.[0]?.request_managed_bot?.request_id).toBeGreaterThan(0)
+    yield* t.service(created(103), 43)
+    yield* t.service(created(103), 44)
+    yield* t.service(created(103), Number(admin), prompt.message_id)
+    yield* t.service(created(700))
+    expect(t.last()).toBe(prompt)
+    yield* t.service(created(103))
+    expect(t.last().text).toContain("103")
+    expect(t.managedToken.requested).toEqual([])
+    const confirmation = t.lookup("Confirm")
+    yield* t.press(confirmation)
+    yield* t.press(confirmation)
+    yield* t.service(created(103))
+    expect(t.managedToken.requested).toEqual([103])
+    const before = (yield* registry.snapshot()).bots
+    expect(before.map(({ status }) => status)).toEqual(["pending"])
+    expect(before[0]?.telegramId).toBe("103")
+    expect(before[0]?.mode).toBe("managed")
+    yield* t.choose("@test_103 · pending")
+    yield* t.choose("Approve")
+    yield* t.choose("Confirm")
+    expect((yield* registry.snapshot()).bots[0]?.status).toBe("active")
+    expect(JSON.stringify(t.views).includes(t.managedToken.token)).toBe(false)
+    expect(t.views.every((view) => !view.text.includes("ex_"))).toBe(true)
+  }))))
+
+test("native creation rejects expired prompts, disabled management and mismatched token identities", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const registry = yield* Registry
+    const t = yield* harness(registry)
+    yield* t.send("/start")
+    yield* t.choose("Managed bots")
+    t.bot.botInfo = { ...t.bot.botInfo, can_manage_bots: false }
+    yield* t.choose("Create with Telegram")
+    expect(t.last().text).toContain("@BotFather")
+    t.bot.botInfo = { ...t.bot.botInfo, can_manage_bots: true }
+    yield* t.choose("‹ Back")
+    yield* t.choose("Create with Telegram")
+    yield* TestClock.adjust("5 minutes")
+    yield* t.service(created(103))
+    expect(t.last().text).toContain("expired")
+    expect(t.managedToken.requested).toEqual([])
+    yield* t.send("/start")
+    yield* t.choose("Managed bots")
+    yield* t.choose("Create with Telegram")
+    yield* t.service(created(104))
+    yield* t.choose("Confirm")
+    expect(t.managedToken.requested).toEqual([104])
+    expect(JSON.stringify(t.views).includes(t.managedToken.token)).toBe(false)
+    expect((yield* registry.snapshot()).bots).toEqual([])
+  }))))
+
+test("the controller can review usage, change personal subscriptions and reject stale buttons", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    yield* t.send("/start")
+    yield* t.choose("Reports")
+    expect(t.last().text).toContain("Usage reports")
+    yield* t.choose("Yesterday")
+    expect(t.last().text).toContain("Daily usage · UTC")
+    yield* t.choose("‹ Back")
+    yield* t.choose("Last week")
+    expect(t.last().text).toContain("Weekly usage · UTC")
+    yield* t.choose("‹ Back")
+    const toggle = t.lookup("Daily · Off")
+    yield* t.press(toggle)
+    yield* t.press(toggle)
+    expect(t.buttons()).toContain("Daily · On")
+    yield* t.choose("Weekly · Off")
+    yield* t.choose("Alerts · Off")
+    yield* t.send("/start")
+    yield* t.choose("Reports")
+    expect(t.buttons()).toContain("Daily · On")
+    expect(t.buttons()).toContain("Weekly · On")
+    expect(t.buttons()).toContain("Alerts · On")
+    expect((yield* fx.registry.audits(0, 10)).filter((row) => row.action === "subscription")).toHaveLength(3)
+    expect(fx.upstream.calls).toBe(0)
+  }))))
+
+test("the viewer simulator explains a destination denial and never dispatches", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const t = yield* harness()
+    const viewer = 45
+    yield* t.send("/start", viewer)
+    for (const label of ["Credentials", "Monitoring · active", "Simulate", "sendMessage"]) {
+      yield* t.choose(label, viewer)
+    }
+    yield* t.send('{"chat_id":-777,"text":"synthetic"}', viewer)
+    expect(t.last().text).toContain("Denied")
+    expect(t.last().text).toContain("destination")
+    expect(t.last().text).not.toContain("synthetic")
+    yield* t.choose("Try again", viewer)
+    yield* t.choose("sendMessage", viewer)
+    yield* t.send('{"chat_id":-123,"text":"synthetic"}', viewer)
+    expect(t.last().text).toContain("Allowed by the current policy")
+    expect(t.changes).toEqual([])
+  }))))
 
 test("malformed callback coordinates are declined before the menu parser", () =>
   Effect.runPromise(Effect.gen(function* () {

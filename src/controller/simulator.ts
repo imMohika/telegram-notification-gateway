@@ -1,0 +1,105 @@
+import { Clock, Effect, Option, Result, Schema } from "effect"
+import { methods, Registry, type Method } from "../services/contracts.ts"
+import { MessageOwnership } from "../services/ownership.ts"
+import { evaluatePolicy, scopeDenial } from "../services/policy.ts"
+import { strictJson } from "../telegram/json.ts"
+import { preparePayload } from "../telegram/payload.ts"
+import { back, button, pageSize, pagination, prompt, status, type Render, type Step } from "./ui.ts"
+
+const examples: Record<Method, string> = {
+  getMe: "{}",
+  sendMessage: '{"chat_id":-100123,"text":"Test"}',
+  sendPhoto: '{"chat_id":-100123,"photo":"file_id"}',
+  sendDocument: '{"chat_id":-100123,"document":"file_id"}',
+  sendMediaGroup: '{"chat_id":-100123,"media":[{"type":"photo","media":"a"},{"type":"photo","media":"b"}]}',
+  editMessageText: '{"chat_id":-100123,"message_id":42,"text":"Test"}',
+}
+
+const fields = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+
+// Re-read the binding at the final step. A dialog is never a snapshot of
+// permissions, and running a simulation must not consume a quota or send.
+const simulate = Effect.fn("controller.simulate")(function* (
+  credentialId: string | null, botId: string, method: Method, json: string,
+) {
+  const { credentials, bots } = yield* Registry.use((registry) => registry.snapshot())
+  const credential = credentials.find((row) => row.id === credentialId)
+  const bot = bots.find((row) => row.id === botId)
+  if (!bot || (credentialId !== null && !credential?.botIds.includes(botId))) {
+    return "Denied · This binding no longer exists."
+  }
+  if (bot.status !== "active") return "Denied · The bot is " + bot.status + "."
+  if (credential) {
+    const state = status(credential, yield* Clock.currentTimeMillis)
+    if (state !== "active") return "Denied · The credential is " + state + "."
+    if (bot.mode === "relay" && bot.relayAuth !== "key_required") return "Denied · This relay accepts only its bot token."
+  } else if (bot.mode !== "relay" || bot.relayAuth !== "token_only") {
+    return "Denied · This bot does not permit token-only access."
+  }
+  const grant = credential?.policy ?? null
+  const scope = scopeDenial(bot.policy, grant, method)
+  if (scope) return "Denied · " + scope
+  const parsed = yield* strictJson(json).pipe(
+    Effect.flatMap((value) => fields(value) ? preparePayload(method, value) : Effect.succeed(null)),
+    Effect.catch(() => Effect.succeed(null)),
+  )
+  if (!parsed) return "Invalid request · Check the JSON, parameter names, types and required fields."
+  const denied = scopeDenial(bot.policy, grant, method, parsed.chatId)
+  if (denied) return "Denied · " + denied
+  if (method === "editMessageText") {
+    if (!parsed.messageId || !parsed.chatId || parsed.chatId.startsWith("@")) return "Denied · Use a numeric chat ID."
+    const ownership = yield* Effect.serviceOption(MessageOwnership)
+    if (Option.isNone(ownership)) return "Cannot verify message ownership."
+    const result = yield* Effect.result(ownership.value.check({ credentialId, botId }, parsed.chatId, parsed.messageId))
+    if (Result.isFailure(result)) return result.failure.kind === "Forbidden"
+      ? "Denied · This credential has no current ownership record for that message."
+      : "Cannot verify message ownership."
+    if (result.success !== null) parsed.threadId = result.success
+  }
+  const decision = yield* Effect.result(evaluatePolicy(bot.policy, grant, method, parsed))
+  if (Result.isFailure(decision)) {
+    return (decision.failure.kind === "BadRequest" ? "Invalid request · " : "Denied · ") + decision.failure.reason
+  }
+  if (parsed.units > Math.min(bot.policy.limit, grant?.limit ?? Infinity)) {
+    return "Denied · The album costs more than the entire per-minute allowance."
+  }
+  return "Allowed by the current policy. Live rate windows and Telegram permissions still apply."
+})
+
+function chooseMethod(credentialId: string | null, botId: string, cancel: Step): Step {
+  return Effect.sync(() => {
+    const again = chooseMethod(credentialId, botId, cancel)
+    const rows = methods.map((method) => {
+      const check = (json: string): Step => simulate(credentialId, botId, method, json).pipe(
+        Effect.map((message) => ({
+          text: "Simulation · " + method + "\n\n" + message + "\n\nNo notification was sent.",
+          rows: [[button("Try again", again), back(cancel)]],
+        })),
+      )
+      return [button(method, method === "getMe" ? check("{}") : prompt(
+        "Send a sample JSON object for " + method + ". Use synthetic content and no secrets.\n\n" + examples[method],
+        again, check,
+      ))]
+    })
+    rows.push([back(cancel)])
+    return { text: "Simulate a request\n\nCheck current permissions without spending quota.", rows }
+  })
+}
+
+export const simulateRelay = (botId: string, cancel: Step) => chooseMethod(null, botId, cancel)
+
+export const simulator = Effect.fn("controller.simulator")(function* (
+  credentialId: string, cancel: Step, index = 0,
+): Render {
+  const { credentials, bots } = yield* Registry.use((registry) => registry.snapshot())
+  const credential = credentials.find((row) => row.id === credentialId)
+  const bound = bots.filter((bot) => credential?.botIds.includes(bot.id))
+  if (bound.length === 1) return yield* chooseMethod(credentialId, bound[0]!.id, cancel)
+  const start = pageSize * index
+  const rows = bound.slice(start, start + pageSize).map((bot) => [
+    button("@" + bot.username, chooseMethod(credentialId, bot.id, simulator(credentialId, cancel, index))),
+  ])
+  rows.push(...pagination(index, start + pageSize < bound.length, (n) => simulator(credentialId, cancel, n)))
+  rows.push([back(cancel)])
+  return { text: bound.length ? "Choose a bot for the simulation." : "No bot bindings remain.", rows }
+})

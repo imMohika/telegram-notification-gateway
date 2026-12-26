@@ -3,11 +3,15 @@ import { Menu } from "@grammyjs/menu"
 import { Clock, Effect, Layer, Redacted, Schema } from "effect"
 import { Bot, GrammyError, type Context } from "grammy"
 import { Registry, Settings } from "../services/contracts.ts"
+import { roleFor, type Role } from "../services/roles.ts"
+import { resolveSelection, selection } from "./selection.ts"
 import { button, Operator, type Button, type Page, type Step } from "./ui.ts"
 import { home } from "./views.ts"
 
 interface Session {
   messageId: number
+  role: Role
+  picker: ReturnType<typeof selection> | undefined
   expires: number
   rows: (Button & { nonce: string })[][]
   input: Page["input"]
@@ -31,7 +35,7 @@ const outdated = "This menu expired. Open /start again."
 // Only the latest page is actionable. Buttons carry random capabilities, never
 // commands or target IDs. The registry also checks revisions at mutation time.
 export const wireController = Effect.fn("controller.install")(function* (bot: Bot) {
-  const { admins } = yield* Settings
+  const settings = yield* Settings
   const context = yield* Effect.context<Registry | Settings>()
   const execute = Effect.runPromiseWith(context)
   const lifetime = yield* Effect.acquireRelease(
@@ -46,12 +50,17 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
 
   bot.use(async (ctx, next) => {
     const actor = String(ctx.from?.id)
-    if (!admins.has(actor) || ctx.chat?.type !== "private" || ctx.from?.is_bot ||
+    const role = roleFor(settings, actor)
+    if (!role || ctx.chat?.type !== "private" || ctx.from?.is_bot ||
       ctx.chat.id !== ctx.from?.id || ctx.businessConnectionId) return
 
     const session = sessions.get(actor)
-    if (session && session.expires <= await run(Clock.currentTimeMillis)) {
+    if (session && (session.role !== role || session.expires <= await run(Clock.currentTimeMillis))) {
       sessions.delete(actor)
+      if (session.picker && ctx.message) {
+        await ctx.reply(outdated, { reply_markup: { remove_keyboard: true } })
+        if (!ctx.message.text?.startsWith("/")) return
+      }
       if (session.input && ctx.message?.text && !ctx.message.text.startsWith("/")) {
         await ctx.reply(outdated)
         return
@@ -99,7 +108,9 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
 
   async function render(ctx: Context, step: Step) {
     const actor = String(ctx.from?.id)
-    const screen = await run(step.pipe(
+    const role = roleFor(settings, actor)
+    if (!role) return
+    const screen: Page = await run(step.pipe(
       Effect.provideService(Operator, actor),
       Effect.catchTag("GatewayError", (error) => Effect.gen(function* () {
         yield* Effect.logWarning("Controller action declined").pipe(Effect.annotateLogs({ reason: error.kind }))
@@ -112,20 +123,32 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       })),
       Effect.withSpan("controller.interaction", { attributes: { updateId: ctx.update.update_id } }),
     ))
+    if (screen.picker && role !== "owner") return
+    if (screen.picker?.kind === "bot" && !ctx.me.can_manage_bots) {
+      return render(ctx, Effect.succeed({
+        text: "Enable bot management for the controller in @BotFather and restart the controller. For an existing bot, use Add bot.",
+        rows: [[button("‹ Back", screen.picker.cancel)]],
+      }))
+    }
     const state: Session = {
       messageId: 0,
+      role,
+      picker: screen.picker && selection(screen.picker),
       expires: await run(Clock.currentTimeMillis) + ttl,
       rows: screen.rows.map((row) => row.map((entry) => ({
         ...entry, nonce: randomBytes(16).toString("base64url"),
       }))),
-      input: "input" in screen ? screen.input : undefined,
-      copy: "code" in screen ? screen.code : undefined,
+      input: screen.input,
+      copy: screen.code,
     }
     sessions.set(actor, state)
     const options = { reply_markup: menu, link_preview_options: { is_disabled: true } }
     const text = state.copy ? screen.text + "\n\n" + Redacted.value(state.copy) : screen.text
     try {
-      if (ctx.callbackQuery?.message) {
+      if (state.picker) {
+        const prompt = await ctx.reply(text, { reply_markup: state.picker.keyboard, protect_content: true })
+        state.messageId = prompt.message_id
+      } else if (ctx.callbackQuery?.message) {
         await ctx.editMessageText(text, options)
         state.messageId = ctx.callbackQuery.message.message_id
       } else {
@@ -141,13 +164,27 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
 
   bot.use(menu)
   bot.command(["start", "cancel"], async (ctx) => {
-    sessions.delete(String(ctx.from?.id))
+    const actor = String(ctx.from?.id)
+    const previous = sessions.get(actor)
+    sessions.delete(actor)
+    if (previous?.picker) await ctx.reply("Selection closed.", { reply_markup: { remove_keyboard: true } })
     await render(ctx, home())
+  })
+  bot.on("message", async (ctx, next) => {
+    const actor = String(ctx.from.id)
+    const session = sessions.get(actor)
+    if (!session?.picker) return next()
+    if (session.role !== "owner" || !settings.admins.has(actor)) return
+    const step = resolveSelection(ctx, session.picker, session.messageId)
+    if (!step) return
+    sessions.delete(actor)
+    await ctx.reply("Selection closed.", { reply_markup: { remove_keyboard: true } })
+    await render(ctx, step)
   })
   bot.on("message:text", async (ctx) => {
     const actor = String(ctx.from.id)
     const state = sessions.get(actor)
-    if (!state?.input) return
+    if (!state?.input || !state.messageId || ctx.message.message_id <= state.messageId) return
     sessions.delete(actor)
     await render(ctx, state.input(ctx.message.text.trim()))
   })

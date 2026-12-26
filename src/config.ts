@@ -22,17 +22,28 @@ const readKey = Effect.fnUntraced(function* (name: string) {
 const equalKeys = (a: Secret, b: Secret) =>
   timingSafeEqual(Buffer.from(Redacted.value(a)), Buffer.from(Redacted.value(b)))
 
-const AdminIds = Schema.Array(Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,15}$/)))
-  .check(Schema.isNonEmpty())
+const UserIds = Schema.Array(Schema.String.check(
+  Schema.isPattern(/^[1-9][0-9]{0,15}$/),
+  Schema.makeFilter((id) => Number.isSafeInteger(Number(id))),
+)).check(Schema.isNonEmpty(), Schema.isUnique())
+
+const readIds = Effect.fnUntraced(function* (name: string, excluded: ReadonlySet<string> = new Set()) {
+  const required = name === "ADMIN_USER_IDS"
+  const raw = yield* (required ? Config.String(name) : Config.String(name).pipe(Config.withDefault("")))
+    .pipe(Effect.mapError(() => invalid(name)))
+  if (!required && raw === "") return new Set<string>()
+  const ids = raw.split(",").map((id) => id.trim())
+  if (!Schema.is(UserIds)(ids) || ids.some((id) => excluded.has(id))) return yield* invalid(name)
+  return new Set(ids)
+})
 const Host = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9.:-]+$/))
 
 export const SettingsLive = Layer.effect(Settings, Effect.gen(function* () {
   const controllerToken = yield* secret("CONTROLLER_BOT_TOKEN")
   if (!validToken(Redacted.value(controllerToken))) return yield* invalid("CONTROLLER_BOT_TOKEN")
-  const ids = (yield* required("ADMIN_USER_IDS")).split(",").map((id) => id.trim())
-  if (!Schema.is(AdminIds)(ids) || !ids.every((id) => Number.isSafeInteger(Number(id)))) {
-    return yield* invalid("ADMIN_USER_IDS")
-  }
+  const admins = yield* readIds("ADMIN_USER_IDS")
+  const operators = yield* readIds("OPERATOR_USER_IDS", admins)
+  const viewers = yield* readIds("VIEWER_USER_IDS", new Set([...admins, ...operators]))
   const encryptionKey = yield* readKey("BOT_ENCRYPTION_KEY_BASE64")
   const hmacKey = yield* readKey("TOKEN_HMAC_KEY_BASE64")
   if (equalKeys(encryptionKey, hmacKey)) return yield* invalid("TOKEN_HMAC_KEY_BASE64")
@@ -56,7 +67,7 @@ export const SettingsLive = Layer.effect(Settings, Effect.gen(function* () {
     return yield* invalid("DATABASE_PATH")
   }
   return Settings.of({
-    controllerToken, admins: new Set(ids), publicOrigin: url.origin,
+    controllerToken, admins, operators, viewers, publicOrigin: url.origin,
     host, port, databasePath, encryptionKey, hmacKey,
   })
 }))

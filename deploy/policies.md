@@ -1,0 +1,56 @@
+# Permissions and message templates
+
+An owner can open a bot or credential in the private controller and choose **Permissions → Content rules**. Use **‹ Back** to return to the draft. Choose **Review changes**, inspect the effective policy for each binding, then choose **Confirm**. Cancel discards the draft.
+
+A request must pass the rules on both the bot and its credential. A token-only relay uses the bot rules alone. Existing grants keep their previous behavior until an owner adds a restriction. The existing allowlist and method checks still apply.
+
+## Content rules
+
+| Control | Effect |
+| --- | --- |
+| Topics | Enter up to 16 numeric chat and topic pairs such as `-100123:7 -100123:12`. A send must include a matching `chat_id` and `message_thread_id`. Topic IDs are local to each chat. This rule blocks replies. Enter `all` to clear it. |
+| Attachments | Choose the permitted Telegram media types. The gateway checks every album item. A thumbnail counts as a photo. An empty selection blocks media. These rules govern the Telegram media fields. They do not inspect file contents or validate MIME types. |
+| Upload limit | Set the combined file limit in bytes, including thumbnails. A limit rejects Telegram file IDs and remote media because the gateway cannot verify their sizes. The smallest configured limit applies. The entire multipart body must also fit within 64 MiB. Enter `clear` to remove the local limit. |
+| Plain text only | Block explicit parse modes and entity lists, including nested captions and quoted text. |
+| Block links | Block explicit link entities, URL previews, remote media URLs and parse modes that could conceal links. The gateway also checks visible text and the result of template rendering. |
+| Template access | Enter up to eight allowed names. The grant can use only `sendMessage` with those defined templates. It cannot send free text, edit messages or send media. An enabled `getMe` still works. Enter a single dash (`-`) to remove the restriction on this policy. |
+
+Plain-text URL detection is a conservative heuristic. It recognizes common schemes, bare domain names and IPv4 addresses. It can reject ordinary dotted text and miss unusual spellings or links inside uploaded content. For tightly controlled notifications, use fixed templates with no free-form variables and restrict attachments.
+
+When `editMessageText` is enabled, the gateway checks the original text message against the same bot, numeric chat ID and credential within a 30-day window. Token-only relay users share one identity for each approved token revision. A replacement relay token cannot edit messages sent under its predecessor. Rotating an issued credential preserves its identity. The gateway stores a keyed fingerprint of the chat ID, the bot, credential, message and topic identifiers, and the send time. It removes ownership records after 30 days. Topic restrictions also apply to the original message's recorded topic. An absent ownership record blocks the edit.
+
+## Define a reusable template
+
+1. Open **Content rules** on the bot. Choose **Define templates → Add or replace**.
+2. Enter `backup Backup for {{host}} finished with status {{status}}.` using a space after the name.
+3. Return to the draft. Confirm the bot policy. A definition alone leaves other sends available.
+4. To require this template for one caller, open its credential. Under **Template access**, enter `backup`. Review and confirm the change.
+
+The caller can now send the following request. Use the same gateway URL and authentication as a normal text send.
+
+```http
+POST /bot<virtual-token>/sendMessage HTTP/1.1
+Host: telegram.example.com
+Content-Type: application/json
+
+{
+  "chat_id": "-100123",
+  "template": "backup",
+  "variables": { "host": "db-01", "status": "OK" },
+  "disable_notification": true
+}
+```
+
+Telegram receives the plain text `Backup for db-01 finished with status OK.` The gateway removes the template name and variables. The only other optional request fields for a template are `message_thread_id`, `disable_notification` and `protect_content`. For form inputs, encode `variables` as a JSON object string.
+
+Each bot can hold eight templates. Each name starts with an ASCII letter and can contain up to 32 letters, digits, underscores and hyphens in total. Variable names follow the same rules with hyphens excluded. Names are case-sensitive. A definition can contain up to 1,024 characters and 16 distinct variables. Use braces only for placeholders. Supply exactly the required variables as strings of up to 256 characters each. Fixed templates can omit `variables`. Values are inserted literally once. The rendered message must contain 1–4,096 characters.
+
+Use nonsecret template text. The controller receives definitions in chat and stores them in the bot policy. Audit entries omit definition text. Replacing a definition affects every grant using that name. Deleting a definition prevents further use of that name, including at queued dispatch.
+
+## Simulate a request
+
+Under **Credentials**, open a credential and choose **Simulate**. Select a bound bot if necessary. For a token-only relay, open **Relay allowlist**, select the bot and choose **Simulate**.
+
+Choose a method. For methods that need parameters, send a sample JSON object using synthetic content. Keep all credentials and real notification content out of chat. The controller checks the current binding, status, expiry, destination, ownership for edits, content rules and the cost of an album against the full quota. It explains denials privately.
+
+The simulator sends no notification, records no gateway activity and consumes no quota. It cannot test binary uploads, remaining rate-window capacity, Telegram connectivity or the sending bot's actual permissions in a chat.

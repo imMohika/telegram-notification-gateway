@@ -7,13 +7,14 @@ import { botOperations } from "./registry/bots.ts"
 import { credentialOperations } from "./registry/credentials.ts"
 import { exchanges } from "./registry/exchanges.ts"
 import { AdminRequest, invalid, protect } from "./registry/schema.ts"
+import { permits, roleFor } from "./roles.ts"
 
 const makeRegistry = Effect.gen(function* () {
   const db = yield* records
   const vault = yield* Vault
   const telegram = yield* Telegram
-  const { admins } = yield* Settings
-  const exchange = exchanges(db, vault, admins)
+  const settings = yield* Settings
+  const exchange = exchanges(db, vault, settings.admins)
   const bots = botOperations(db, vault, telegram, exchange)
   const credentials = credentialOperations(db, vault, exchange)
 
@@ -21,7 +22,7 @@ const makeRegistry = Effect.gen(function* () {
     const { command } = yield* Schema.decodeUnknownEffect(AdminRequest)({ actor, command: input }).pipe(
       Effect.mapError(invalid),
     )
-    if (!admins.has(actor)) return yield* new GatewayError({ kind: "Forbidden" })
+    if (!permits(roleFor(settings, actor), command.op)) return yield* new GatewayError({ kind: "Forbidden" })
     yield* Effect.annotateCurrentSpan({ operation: command.op })
     switch (command.op) {
       case "enroll": return yield* bots.request(actor, command)

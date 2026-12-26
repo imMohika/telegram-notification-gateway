@@ -1,9 +1,10 @@
 import { Clock, Effect } from "effect"
 import { methods, Registry, type AdminCommand, type BotRecord, type CredentialKind, type Policy, type Target } from "../services/contracts.ts"
 import {
-  back, button, describe, effectivePolicy, pageSize, pagination, prompt,
+  back, button, describe, effectivePolicy, pageSize, pagination, pickChat, prompt,
   target, timestamp, validChats, validDays, validNumber, validRate, type Button, type Render, type Step,
 } from "./ui.ts"
+import { restrictions } from "./restrictions.ts"
 
 type Grant = Extract<AdminCommand, { op: "issue" | "credentialPolicy" }>
 type Draft = Grant | Extract<AdminCommand, { op: "botPolicy" }>
@@ -37,7 +38,7 @@ function changeChats(editor: Editor, draft: Draft): Step {
 }
 
 function changeLimit(editor: Editor, draft: Draft): Step {
-  return prompt("Send a whole number from 1 to 100000 for the per-minute request limit.",
+  return prompt("Send the per-minute limit in units, from 1 to 100000. Each album item uses one unit.",
     edit(editor, draft),
     (value) => validNumber(value) && validRate(Number(value))
       ? edit(editor, { ...draft, policy: { ...draft.policy, limit: Number(value) } })
@@ -69,7 +70,7 @@ function methodPicker(editor: Editor, draft: Draft): Step {
     })
     rows.push([back(edit(editor, draft))])
     return {
-      text: "Allowed methods\n\nA missing getMe can prevent clients from starting. Editing may affect other messages sent by this bot.",
+      text: "Allowed methods\n\nClients may need getMe to start. Edit only your own text messages from the last 30 days. Use numeric chat IDs.",
       rows,
     }
   })
@@ -115,7 +116,7 @@ const review = Effect.fn("controller.review")(function* (editor: Editor, draft: 
     `Effective access for @${bot.username} (${index + 1} of ${refs.length})`,
     describe(effective),
     draft.op !== "botPolicy" && `Expires · ${timestamp(draft.expiresAt)}`,
-    effective.methods.includes("editMessageText") && "Editing may change other messages from this bot.",
+    effective.methods.includes("editMessageText") && "Edit only your own text messages from the last 30 days. Use numeric chat IDs.",
     effective.destinations === "any" && "This policy permits every destination the bot can reach.",
     "Confirming applies the draft to all selected bots. Existing access may expand.",
   ].filter(Boolean)
@@ -138,6 +139,13 @@ export function edit(editor: Editor, draft: Draft): Step {
       [button("Methods", methodPicker(editor, draft)), button("Chat IDs", changeChats(editor, draft))],
       [button("Any chat", change({ destinations: "any", chats: [] })), button("Rate limit", changeLimit(editor, draft))],
     ]
+    if (draft.policy.chats.length < 100) {
+      rows.push([button("Pick a chat", pickChat(edit(editor, draft), (id) => change({
+        destinations: "allowlist", chats: [...new Set([...draft.policy.chats, id])],
+      })))])
+    }
+    rows.push([button("Content rules", restrictions(draft.policy, draft.op === "botPolicy",
+      (policy) => edit(editor, { ...draft, policy })))])
     if (draft.op !== "botPolicy") {
       lines.push(`Bindings · ${draft.bots.length}\nExpires · ${timestamp(draft.expiresAt)}`)
       lines.push("The bot policy caps every grant. Review the effective access before saving.")
