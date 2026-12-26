@@ -5,7 +5,7 @@ Use one host with a local Docker volume and outbound access to Telegram. Run the
 ## First start
 
 1. Point a dedicated DNS name at the host. Allow TCP 80 and 443 for certificate issuance and HTTPS. UDP 443 enables HTTP/3. Keep port 3000 private.
-2. Create a separate controller bot. Stop other pollers on that bot and remove any old webhook. List the administrators' numeric Telegram user IDs.
+2. Create a separate controller bot. Stop other pollers on that bot and remove any old webhook. Assign numeric IDs using the [role guide](./controller.md#assign-roles). Enable management through @BotFather only if the controller will create new bots.
 3. Set `umask 077`. Copy [.env.example](../.env.example) to a new `.env` and fill the blank values privately. Generate **two independent** 32-byte keys with `openssl rand -base64 32` run twice. Keep recoverable copies outside the application volume.
 4. Set `PUBLIC_ORIGIN` to the exact HTTPS origin, such as `https://telegram.example.com`. Omit the trailing slash, paths and credentials. Compose sets the internal listener and database path.
 5. Run the commands below. Only Caddy publishes ports. Its container receives the public origin alone.
@@ -68,5 +68,7 @@ if (!db.query("SELECT 1 FROM sqlite_master WHERE type = ?").get("table")) throw 
 db.close()
 ' < "$backup"
 ```
+
+**Before starting a restored gateway**, [reconcile the restored delivery queue](./delivery.md#reconcile-a-restored-queue) offline. The worker starts with the process and can deliver pending jobs before Caddy starts. A snapshot can also roll back notification subscriptions. Check the current role configuration and subscription state before restoring access.
 
 For an actual recovery, stop the old deployment first. Keep its volumes intact. Use a fresh project name and the matching secrets for the restored deployment. Start the gateway alone, reconcile access through the controller, and check readiness before starting Caddy. Keep the same Compose project name for subsequent operations.

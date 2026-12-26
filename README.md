@@ -8,7 +8,14 @@ Run one service on a host that can reach Telegram. Existing notification helpers
 | Relay with a required key | Use a private API root containing the key, or supply a bearer header. Keep the approved bot token. |
 | Shared managed bot | Use the gateway API root and an issued virtual token. The gateway holds the real bot token. |
 
-All three modes support `getMe`, `sendMessage`, `sendPhoto`, `sendDocument` and `sendMediaGroup`. Administrators can opt into chat-based `editMessageText`. The [client contract](./SPEC.md#client-contract) lists payload and authorization rules. File downloads, arbitrary methods, webhooks and access to bot updates are outside this API.
+All three modes support `getMe`, `sendMessage`, `sendPhoto`, `sendDocument` and `sendMediaGroup`. Owners can enable `editMessageText` for a caller's own recent text messages. The [client contract](./SPEC.md#client-contract) lists payload and authorization rules. File downloads, arbitrary methods, webhooks and access to bot updates are outside this API.
+
+## Operator guides
+
+- [Telegram controller](./deploy/controller.md) covers owner, operator and viewer roles, private chat selection and native bot creation. Only configured accounts can open the controller. Owners grant access.
+- [Permissions and templates](./deploy/policies.md) covers topic, file, formatting and URL restrictions. **Simulate** explains a decision without consuming quota or sending a message.
+- [Delivery](./deploy/delivery.md) covers idempotency keys, encrypted receipts, optional queued text delivery and recovery. Existing clients remain synchronous by default.
+- [Reports and alerts](./deploy/controller.md#reports-and-alerts) covers UTC usage reports, incident notifications and expiry reminders. Subscriptions start off.
 
 ## Run the tests
 
@@ -29,11 +36,13 @@ Run `bun start` or `bun run dev` after configuring the environment. The local li
 
 ### Register a bot
 
-1. Send `/start` to the controller in a private chat from an allowed administrator account.
+For a new managed bot, owners can also use [Create with Telegram](./deploy/controller.md#register-a-managed-bot). For an existing bot, follow these steps.
+
+1. Send `/start` to the controller in a private chat from a configured owner account.
 2. Choose **Relay allowlist** or **Managed bots**. Select **Add bot**. Copy the one-time enrollment code. Do not paste real bot tokens in chat.
-3. Submit the token to the gateway through the HTTP exchange shown below. The gateway checks the code before asking Telegram for the bot identity.
+3. Run `bun run tng enroll --origin https://telegram.example.com` with your own origin or use the HTTP exchange below. The gateway checks the code before asking Telegram for the bot identity.
 4. Select **Review registrations**. Inspect the verified bot username, ID and submission. Approve only the expected bot. Candidates expire after 15 minutes.
-5. Open **Permissions**. Set numeric **Chat IDs**, methods and limits. Review and confirm the changes. New bots start with an empty destination allowlist.
+5. Open **Permissions**. Use **Pick a chat** or enter numeric **Chat IDs**. Set methods and limits. Review and confirm the changes. New bots start with an empty destination allowlist.
 6. A new relay requires a key. Select **Allow token only** and confirm if all holders of the approved bot token should have access without a key.
 
 ### Issue or rotate a credential
@@ -41,6 +50,25 @@ Run `bun start` or `bun run dev` after configuring the environment. The local li
 Open **Credentials**. Choose **New relay key** or **New virtual token**. Name the integration, select its bot bindings and set its limits, expiry and policy. Review the effective access. The bot's own policy caps every grant.
 
 Confirm to obtain a one-time claim code. Give the intended recipient that code privately. Redeem it over HTTPS and put `result.token` directly into the caller's secret store. Rotation keeps the old credential active until the replacement is claimed. Revoke immediately if you suspect compromise.
+
+### Use the Bun CLI
+
+Run the commands below from this checkout. Each command prompts privately for the secrets it needs. Replace the example origin with your trusted HTTPS gateway. Use the bare origin, even with a relay key.
+
+```sh
+bun run tng enroll --origin https://telegram.example.com
+bun run tng claim --origin https://telegram.example.com --output .env.gateway
+bun run tng check --origin https://telegram.example.com
+bun run tng check --origin https://telegram.example.com --keyed
+```
+
+- **Enroll** takes an enrollment code and a real bot token. An owner still has to approve the verified identity in Telegram.
+- **Claim** takes a claim code. It creates a new file with `TELEGRAM_API_ROOT` and either `TELEGRAM_TOKEN` or `TELEGRAM_RELAY_KEY`. It refuses to overwrite an existing file. The default path is `.env.gateway`. Use a private directory and check its permissions, especially on Windows where the file inherits directory ACLs. Keep it out of source control.
+- **Check** calls `getMe`. Use the first check form for a virtual token or token-only relay. The keyed form takes the real relay token and a relay key. Neither form sends a message.
+
+For automation, inject secrets from your secret store. Enroll reads `TNG_CODE` and `TNG_BOT_TOKEN`. Claim reads `TNG_CODE`. Check reads `TELEGRAM_TOKEN` and, with `--keyed`, `TELEGRAM_RELAY_KEY`. The commands use these variables before prompting. They never take secrets as command-line arguments. After an uncertain claim, inspect the destination privately and rotate or revoke the credential if you lost the response.
+
+Run `bun run build:cli` for a standalone executable in `dist`. Use `tng` in place of `bun run tng` when the executable is on your path.
 
 ### Exchange secrets
 
@@ -87,7 +115,7 @@ await bot.api.sendMessage(process.env.TELEGRAM_CHAT_ID!, "Backup completed.")
 
 - Keep `getMe` enabled for SDKs that verify bot identity at startup. The bot itself must have permission to post in the destination.
 - Prefer stable numeric chat IDs. A restricted grant rejects usernames. Send one destination per request.
-- HTTP 401 indicates a credential failure. HTTP 403 covers denied methods, destinations and albums that exceed the entire configured quota. For HTTP 429, honor `parameters.retry_after`.
+- HTTP 401 indicates a credential failure. HTTP 403 covers denied methods, destinations and albums that exceed the entire configured quota. HTTP 409 indicates a conflict with an earlier idempotent request. For HTTP 429, honor `parameters.retry_after`.
 - Check the response's `X-Request-Id` against **Activity** and structured logs. After a transport failure or timeout, delivery can be unknown. Check the destination before manually resending.
 - Keep debug and URL logging disabled in SDKs, proxies, tracing tools and HTTP clients. Telegram request paths contain secrets. Authenticated activity is stored in SQLite. Anonymous failures appear in sanitized logs only.
 - Rolling limits reset when the process restarts. Policies and revocations survive restarts. The [specification](./SPEC.md) defines the service boundaries. The [checklist](./CHECKLIST.md) records the release gates.
