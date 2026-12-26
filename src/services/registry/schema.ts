@@ -79,7 +79,7 @@ const Pagination = {
 
 export const Page = Schema.Struct(Pagination)
 export const History = Schema.Struct({
-  outcome: Schema.optionalKey(Schema.Literals(["attention", "denied", "unknown", "failures"])),
+  outcome: Schema.optionalKey(Schema.Literals(["attention", "denied", "unknown", "failures", "accepted", "queued", "replayed", "failed", "rejected"])),
   ...Pagination,
   botId: Schema.optionalKey(Schema.NonEmptyString),
   credentialId: Schema.optionalKey(Schema.NonEmptyString),

@@ -196,7 +196,7 @@ export type AdminCommand =
   | { op: "credentialPolicy"; target: Target; policy: Policy; expiresAt: number | null; bots: readonly Target[] }
 
 export interface HistoryQuery {
-  outcome?: "attention" | "denied" | "unknown" | "failures"
+  outcome?: "attention" | "failures" | Activity["outcome"]
   offset: number
   limit: number
   botId?: string
@@ -225,7 +225,7 @@ export class Registry extends Context.Service<Registry, {
   authorize: (auth: Auth, method: Method, chatId: string | null) => Result<Access>
   authorizeQueued: (identity: QueuedIdentity, chatId: string | null) => Result<Access>
   exchangeId: (code: Secret) => Result<string>
-  enroll: (code: ExchangeProof, token: Secret) => Result<void>
+  enroll: (code: ExchangeProof, token: Secret) => Result<string>
   claim: (code: ExchangeProof) => Result<Secret>
   admin: (actor: string, command: AdminCommand) => Result<Secret | null>
   snapshot: () => Result<Snapshot>

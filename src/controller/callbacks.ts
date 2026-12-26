@@ -3,7 +3,7 @@ import { UserIds, forbidden, type Recipient, type Rules } from "../inbound/acces
 import { Channels } from "../inbound/channels.ts"
 import { Intake } from "../inbound/intake.ts"
 import { Registry, Settings, type BotRecord, type Secret } from "../services/contracts.ts"
-import { back, button, confirm, Operator, prompt, target, type Button, type Render, type Step } from "./ui.ts"
+import { back, button, confirm, Operator, prompt, target, type Button, type Page, type Render, type Step } from "./ui.ts"
 
 const owner = Effect.gen(function* () {
   const actor = yield* Operator
@@ -60,6 +60,11 @@ export const intakeMenu = Effect.fn("controller.intake")(function* (bot: BotReco
   if (state.enabled && direct) rows.push([button("Delivery", deliveryMenu(bot, null, self))])
   rows.push([button("Refresh", self), back(cancel)])
   return {
+    widget: {
+      title: "Callbacks · @" + bot.username,
+      detail: state.enabled ? "Connected" : state.pending ? "Setup incomplete" : "Disconnected",
+      rows,
+    },
     text: [
       "Callbacks · @" + bot.username,
       state.enabled ? "Connected" : state.pending ? "Setup incomplete. Retry or disconnect." : "Disconnected",
@@ -84,19 +89,25 @@ function draft(mode: Mode, rules: Rules, save: Save, cancel: Step): Step {
   return Effect.sync(() => {
     const again = (changes: Partial<Rules>) => draft(mode, { ...rules, ...changes }, save, cancel)
     const title = mode === "poll" ? "Long polling" : "Signed HTTPS webhook"
+    const rows = [
+      [button(rules.singleUse ? "Allow repeat clicks" : "Make single-use", again({ singleUse: !rules.singleUse }))],
+      [button("15 min", again({ ttl: 900 })), button("1 hour", again({ ttl: 3600 })),
+        button("1 day", again({ ttl: 86400 })), button("7 days", again({ ttl: 604800 }))],
+      [button("Continue", confirm([
+        title, describe(rules), "This replaces the current destination and discards its buttons and backlog.",
+        mode === "webhook" ? "The change takes effect when you redeem the setup code. The new signing key replaces any old key." :
+          "Only this caller can read its inbox.",
+      ].join("\n\n"), save(rules), again({})))],
+      [back(cancel)],
+    ]
     return {
       text: title + "\n\n" + describe(rules) + "\n\nYour backend must authorize each action and reject duplicate events.",
-      rows: [
-        [button(rules.singleUse ? "Allow repeat clicks" : "Make single-use", again({ singleUse: !rules.singleUse }))],
-        [button("15 min", again({ ttl: 900 })), button("1 hour", again({ ttl: 3600 })),
-          button("1 day", again({ ttl: 86400 })), button("7 days", again({ ttl: 604800 }))],
-        [button("Continue", confirm([
-          title, describe(rules), "This replaces the current destination and discards its buttons and backlog.",
-          mode === "webhook" ? "The change takes effect when you redeem the setup code. The new signing key replaces any old key." :
-            "Only this caller can read its inbox.",
-        ].join("\n\n"), save(rules), again({})))],
-        [back(cancel)],
-      ],
+      widget: {
+        title, detail: (rules.users ? rules.users.length + " selected users" : "Any Telegram user") +
+          " · " + (rules.singleUse ? "Single use" : "Repeat clicks") + "\nExpires in " + rules.ttl / 60 + " min",
+        rows,
+      },
+      rows,
     }
   })
 }
@@ -107,14 +118,25 @@ function chooseUsers(mode: Mode, previous: Rules, save: Save, cancel: Step): Ste
       const ids = input.split(",").map((id) => id.trim())
       return validUsers(ids) ? draft(mode, { ...previous, users: ids }, save, cancel) : enter()
     })
+  const select = Effect.suspend(() => Effect.succeed<Page>({
+    text: "Select up to 10 people. Review their Telegram IDs before saving. Use Specific user IDs for longer lists.",
+    rows: [],
+    picker: {
+      kind: "users", cancel: chooseUsers(mode, previous, save, cancel),
+      add: (users) => draft(mode, { ...previous, users }, save, cancel),
+    },
+  }))
+  const rows = [
+    [button("Pick people", select)],
+    [button("Specific user IDs", enter())],
+    ...(previous.users ? [[button("Keep current user IDs", draft(mode, previous, save, cancel))]] : []),
+    [button("Any Telegram user", draft(mode, { ...previous, users: null }, save, cancel))],
+    [back(cancel)],
+  ]
   return Effect.succeed({
     text: "Who may press these buttons? Your backend still decides what each click may do.",
-    rows: [
-      [button("Specific user IDs", enter())],
-      ...(previous.users ? [[button("Keep current user IDs", draft(mode, previous, save, cancel))]] : []),
-      [button("Any Telegram user", draft(mode, { ...previous, users: null }, save, cancel))],
-      [back(cancel)],
-    ],
+    widget: { title: "Who can click?", rows },
+    rows,
   })
 }
 
@@ -146,6 +168,17 @@ export const deliveryMenu = Effect.fn("controller.callbackDelivery")(function* (
   ))])
   rows.push([button("Refresh", self), back(cancel)])
   return {
+    widget: {
+      title: "Delivery · @" + bot.username,
+      detail: [
+        state.mode === "webhook" ? "Signed webhook" : state.mode === "poll" ? "Long polling" : "Off",
+        state.rules && (state.rules.singleUse ? "Single use" : "Repeat clicks"),
+        state.rules && state.rules.ttl / 60 + " min",
+        state.lastStatus !== null && "HTTP " + state.lastStatus,
+      ].filter(Boolean).join(" · "),
+      metrics: [["Pending", state.pending], ["Failed", state.dead]],
+      rows,
+    },
     text: [
       "Callback delivery · @" + bot.username,
       state.mode === "webhook" ? "Signed HTTPS webhook" : state.mode === "poll" ? "Long polling" : "Off",

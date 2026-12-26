@@ -62,6 +62,7 @@ export const botOperations = (
           ${now + candidateLifetime})`
       yield* audit(actor, "enroll.submitted", id)
     }))
+    return id
   }, protect)
 
   const detach = Effect.fnUntraced(function* (bot: BotRow, now: number) {

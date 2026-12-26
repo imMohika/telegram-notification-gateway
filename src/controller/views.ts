@@ -11,7 +11,7 @@ import { incidents } from "./incidents.ts"
 import { members } from "./members.ts"
 import { networks } from "./networks.ts"
 import { credentialClaim, lockdown, rotateCredential } from "./reliability.ts"
-import { notifications, reports } from "./reports.ts"
+import { notifications, reports, usage } from "./reports.ts"
 import { simulateRelay, simulator } from "./simulator.ts"
 import {
   back, button, confirm, createBot, describe, effectivePolicy, Operator, pageSize, pagination,
@@ -33,7 +33,21 @@ export const home = Effect.fn("controller.home")(function* (): Render {
   const active = bots.filter((bot) => bot.status === "active").length
   const keys = credentials.filter((credential) => status(credential, now) === "active").length
   const pending = bots.filter((bot) => bot.status === "pending").length
+  const rows = [
+    ...(role === "owner" ? [[button("Add bot", setup())]] : []),
+    [button("Managed bots", botList("managed")), button("Relay allowlist", botList("relay"))],
+    [button("Credentials", credentialList()), button("Activity", activity())],
+    ...(!limited ? [[button("Usage chart", usage(home())), button("Reports", reports(home()))], [button("Audit history", audits())]] : []),
+    [button("Settings", settings())],
+    [button("Refresh", home())],
+  ]
   return {
+    widget: {
+      title: "Notification gateway",
+      detail: `Online · ${role}\n${active} active bots · ${keys} active credentials\n${pending} pending approvals`,
+      metrics: [["Sent today · UTC", today], ["Unsuccessful", failed]],
+      rows,
+    },
     text: [
       `Notification gateway · Online\nYour role · ${role}`,
       `Active bots · ${active}\nActive credentials · ${keys}\nPending approvals · ${pending}`,
@@ -47,7 +61,7 @@ export const home = Effect.fn("controller.home")(function* (): Render {
       ...(role === "owner" ? [[button("Add a bot", setup()), button("Permissions", permissions())]] : []),
       [button("Managed bots", botList("managed")), button("Relay allowlist", botList("relay"))],
       [button("Credentials", credentialList()), button("Activity", activity())],
-      ...(!limited ? [[button("Audit history", audits()), button("Reports", reports(home()))]] : []),
+      ...(!limited ? [[button("Audit history", audits()), button("Reports", reports(home())), button("Usage chart", usage(home()))]] : []),
       ...(role === "owner" ? [[button("Members", members(home())), button("Notifications", notifications(home()))]] : []),
       [button("Refresh", home()), button("Settings", settings())],
     ],
@@ -78,7 +92,7 @@ function setup(): Step {
       "Never paste a token in chat. Cancelling leaves any Telegram bot or saved registration in place.",
     ].join("\n\n"),
     rows: [
-      [button("Create a new Telegram bot", createBot(botList("managed")))],
+      [button("Create a new Telegram bot", createBot(botList("managed"), botDetail))],
       [button("Connect an existing bot", apply({ op: "enroll", mode: "managed" }, botList("managed")))],
       [button("Register a relay bot", apply({ op: "enroll", mode: "relay" }, botList("relay")))],
       [button("Cancel", home())],
@@ -199,16 +213,22 @@ const botList = Effect.fn("controller.botList")(function* (mode: Mode, index = 0
   ])
   rows.push(...pagination(index, start + pageSize < list.length, (n) => botList(mode, n)))
   const owner = (yield* currentRole) === "owner"
+  const widgetRows = [...rows]
   const saved = approved && list.find((bot) => bot.id === approved && bot.status === "active")
   if (owner) {
     if (saved) rows.unshift([button("Choose destinations", setupPolicy(saved.id))])
     const actions = [button("Add bot", apply({ op: "enroll", mode }, botList(mode)))]
-    if (mode === "managed") actions.push(button("Create with Telegram", createBot(botList(mode))))
+    if (mode === "managed") actions.push(button("Create with Telegram", createBot(botList(mode), botDetail)))
     rows.push(actions)
   }
   rows.push([button("Refresh", botList(mode, index))])
   rows.push([back(home())])
   return {
+    widget: {
+      title: mode === "managed" ? "Managed bots" : "Relay allowlist",
+      detail: list.length ? `${list.length} bots · Page ${index + 1}` : "No bots connected yet.",
+      rows: [...widgetRows, [button("Refresh", botList(mode, index)), back(home())]],
+    },
     text: [
       `${mode === "managed" ? "Managed bots" : "Relay allowlist"} · ${list.length}`,
       mode === "managed" ? "Callers use virtual tokens. Real bot tokens stay encrypted."
@@ -250,6 +270,8 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string, page 
       change("Deny", "Discard the submitted token?", { op: "deny", target: ref }, list),
     ])
   } else {
+    const permissions = edit({ name: "@" + bot.username, cancel: self, save: (cmd) => apply(cmd, self) },
+      { op: "botPolicy", target: ref, policy: bot.policy })
     const count = credentials.filter((entry) => entry.botIds.includes(id)).length
     lines.push(describe(bot.policy))
     if (bot.mode === "relay") {
@@ -269,10 +291,10 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string, page 
       lines.push(yield* callbackSummary(bot))
       rows.push([button("Continue setup", noChats ? setupPolicy(id) : consumerAccess(id))])
     }
+    if ((yield* currentMember).botIds === null) rows.push([button("Usage chart", usage(self, { botId: id }, "@" + bot.username))])
     rows.push([button(`Credentials · ${count}`, credentialList(id, 0, self)), button("Activity", activity({ botId: id }, 0, self))])
     if (owner) rows.push([
-      button("Permissions", edit({ name: "@" + bot.username, cancel: self, save: (cmd) => apply(cmd, self) },
-        { op: "botPolicy", target: ref, policy: bot.policy })),
+      button("Permissions", permissions),
       change("Replace token", "Request a replacement for this identity? A second approval is required after verification.",
         { op: "enroll", mode: bot.mode, replace: ref }, list),
     ])
@@ -295,6 +317,17 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string, page 
     ...(owner && bot.status !== "pending" && {
       tool: { purpose: "permissions" as const, target: { kind: "bot" as const, ...ref } },
     }),
+    ...(bot.status !== "pending" && { widget: {
+      title: "@" + bot.username,
+      detail: `${bot.mode} · ${bot.status}` + (bot.mode === "relay" ?
+        (bot.relayAuth === "key_required" ? " · Key required" : " · Token only") : ""),
+      metrics: [
+        ["Methods", bot.policy.methods.length],
+        ["Chats", bot.policy.destinations === "any" ? "Any" : bot.policy.chats.length],
+        ["Units/min", bot.policy.limit],
+      ],
+      rows,
+    } }),
   }
 })
 
@@ -316,7 +349,7 @@ const credentialList = Effect.fn("controller.credentialList")(function* (botId?:
   }
   rows.push([button("Refresh", credentialList(botId, index, origin)), back(origin ?? (bot ? botDetail(bot.id) : home()))])
   const heading = `Credentials · ${list.length}${bot ? " bound to @" + bot.username : ""}`
-  return { text: list.length ? heading : heading + "\n\nNo credentials here. A consumer is an application using the gateway.", rows }
+  return { text: list.length ? heading : heading + "\n\nNo credentials here. A consumer is an application using the gateway.", rows, widget: { title: heading, detail: "Page " + (index + 1), rows } }
 })
 
 function issue(kind: CredentialKind, bot?: BotRecord): Step {
@@ -384,12 +417,23 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
     }
   }
   rows.push([button("Simulate", simulator(item.id, self)), button("Activity", activity({ credentialId: id }, 0, self))])
+  if ((yield* currentMember).botIds === null) rows.push([button("Usage chart", usage(self, { credentialId: id }, item.label))])
   rows.push([back(origin ?? credentialList()), button("Refresh", self), button("Home", home())])
   return {
     text: summary, rows,
     ...(role === "owner" && item.status !== "revoked" && {
       tool: { purpose: "permissions" as const, target: { kind: "credential" as const, ...target(item) } },
     }),
+    widget: {
+      title: item.label,
+      detail: [
+        `${item.kind === "virtual" ? "Virtual token" : "Relay key"} · ${status(item, now)}`,
+        "Expires · " + timestamp(item.expiresAt),
+        bot ? `@${bot.username} · ${enabled ? "Active" : "Inactive"} · ${index + 1}/${refs.length}` : "No bindings",
+        bot && "Effective methods · " + (effectivePolicy(bot, item.policy).methods.join(", ") || "None"),
+      ].filter(Boolean).join("\n"),
+      rows,
+    },
   }
 })
 
@@ -407,6 +451,8 @@ const activity = Effect.fn("controller.activity")(function* (
     button("Denied", activity({ ...scope, outcome: "denied" }, 0, origin)),
     button("Unknown", activity({ ...scope, outcome: "unknown" }, 0, origin)),
   ])
+  rows.push(...([["accepted", "queued", "replayed"], ["failed", "rejected"]] as const).map((group) =>
+    group.map((choice) => button(choice[0]!.toUpperCase() + choice.slice(1), activity({ ...scope, outcome: choice }, 0, origin)))))
   if (outcome) rows.push([button("All activity", activity(scope, 0, origin))])
   const member = yield* currentMember
   if (member.role === "owner") {
@@ -425,6 +471,9 @@ const activity = Effect.fn("controller.activity")(function* (
       item.requestId,
     ].join("\n")
   })
+  const title = outcome ? "Today · UTC · " + outcome : "Recent activity"
+  const brief = history.slice(0, pageSize).map((item) =>
+    `${timestamp(item.at).slice(11, 16)}  ${item.method ?? "Invalid"} · ${item.status} ${item.outcome}`)
   rows.push([button("Refresh", here), back(origin ?? home())])
   return { text: [
     outcome ? `Today · UTC · ${outcome === "attention" ? "Needs attention" : outcome}` : "Recent activity",
@@ -432,7 +481,7 @@ const activity = Effect.fn("controller.activity")(function* (
     !lines.length && "No requests yet.",
     history.slice(0, pageSize).some((item) => item.outcome === "unknown") &&
       "Telegram did not confirm delivery. Check the destination before sending again.",
-  ].filter(Boolean).join("\n\n"), rows, tool: { purpose: "activity", scope: filter } }
+  ].filter(Boolean).join("\n\n"), rows, widget: { title, detail: brief.join("\n") || "No matching requests.", rows }, tool: { purpose: "activity", scope: filter } }
 })
 
 const audits = Effect.fn("controller.audits")(function* (index = 0, origin?: Step): Render {

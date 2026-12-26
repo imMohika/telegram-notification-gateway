@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
-import { readFileSync } from "node:fs"
+import bridge from "./miniapp-bridge.js" with { type: "text" }
+import exchangePage from "./miniapp.html" with { type: "text" }
 import { Clock, Effect, Redacted, Schema } from "effect"
 import { Reader } from "../services/members.ts"
 import { miniAppExchange } from "./miniapp-exchanges.ts"
@@ -9,8 +10,6 @@ import { GatewayError, Registry, Settings, type Secret } from "../services/contr
 import { Limits } from "../services/limits.ts"
 import { readJson } from "../telegram/index.ts"
 
-const bridge = readFileSync(new URL("./miniapp-bridge.js", import.meta.url), "utf8")
-const exchangePage = readFileSync(new URL("./miniapp.html", import.meta.url), "utf8")
 const route = /^\/miniapp\/(claim|enroll|webhook|intake|diagnostics|permissions|activity|simulator)\/([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/
 const unauthorized = () => new GatewayError({ kind: "Unauthorized" })
 const bad = () => new GatewayError({ kind: "BadRequest" })

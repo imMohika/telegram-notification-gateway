@@ -37,6 +37,17 @@ const Preferences = Schema.Struct({
 })
 const preferences = Schema.decodeUnknownEffect(Schema.Array(Preferences))
 type Preferences = typeof Preferences.Type
+export type UsageScope = { botId?: string; credentialId?: string }
+export type Days = 1 | 7 | 30
+interface Usage {
+  start: number
+  values: number[]
+  sent: number
+  denied: number
+  failed: number
+  unknown: number
+  limited: number
+}
 interface Notice {
   actor: string
   kind: Subscription | "expiry"
@@ -45,6 +56,7 @@ interface Notice {
 const forbidden = () => new GatewayError({ kind: "Forbidden" })
 
 export class Reports extends Context.Service<Reports, {
+  usage: (actor: string, days: Days, scope: UsageScope) => Result<Usage>
   summary: (actor: string, period: Period) => Result<string>
   settings: (actor: string) => Result<Preferences>
   filter: (actor: string, revision: number, filters: Filters) => Result<void>
@@ -151,6 +163,33 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
     return yield* format(period, end - periods[period], end)
   })
 
+  const usage = Effect.fn("Reports.usage")(function* (actor: string, days: Days, scope: UsageScope) {
+    const user = yield* lookupMember(sql, settings, actor)
+    if (!user || user.botIds || ![1, 7, 30].includes(days)) return yield* forbidden()
+    const now = yield* Clock.currentTimeMillis
+    const start = periodStart(now, "daily") - (days - 1) * day
+    const width = days === 1 ? day / 24 : day
+    const rows = yield* sql`SELECT CAST((at - ${start}) / ${width} AS INTEGER) AS bucket,
+      count(*) FILTER (WHERE outcome = 'accepted' AND method LIKE 'send%') AS sent,
+      count(*) FILTER (WHERE outcome = 'denied' AND status <> 429) AS denied,
+      count(*) FILTER (WHERE outcome IN ('failed', 'rejected') AND status <> 429) AS failed,
+      count(*) FILTER (WHERE outcome = 'unknown') AS unknown,
+      count(*) FILTER (WHERE status = 429 AND outcome <> 'replayed') AS limited
+      FROM activity WHERE at >= ${start} AND at <= ${now}
+      ${scope.botId ? sql`AND botId = ${scope.botId}` : sql``}
+      ${scope.credentialId ? sql`AND credentialId = ${scope.credentialId}` : sql``}
+      GROUP BY bucket`.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
+        bucket: Schema.Int, sent: Schema.Int, denied: Schema.Int, failed: Schema.Int, unknown: Schema.Int, limited: Schema.Int,
+      })))))
+    const values = Array<number>(Math.floor((now - start) / width) + 1).fill(0)
+    const result = { start, values, sent: 0, denied: 0, failed: 0, unknown: 0, limited: 0 }
+    for (const row of rows) {
+      values[row.bucket] = row.sent
+      for (const name of ["sent", "denied", "failed", "unknown", "limited"] as const) result[name] += row[name]
+    }
+    return result
+  }, protect)
+
   // Claim each notice before network I/O. A crash may skip a notice, never
   // duplicate an uncertain notification or block the gateway on Telegram.
   const due = Effect.gen(function* () {
@@ -230,5 +269,5 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
   // A removed owner's old subscriptions must not reactivate on later promotion.
   yield* sql`DELETE FROM subscriptions WHERE actor NOT IN ${sql.in([...settings.admins])}
     AND actor NOT IN (SELECT id FROM members WHERE role = 'owner' AND status = 'active')`.pipe(protect)
-  return Reports.of({ summary, settings: preferencesFor, filter, toggle, refusal, due })
+  return Reports.of({ usage, summary, settings: preferencesFor, filter, toggle, refusal, due })
 }))

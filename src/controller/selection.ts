@@ -15,6 +15,8 @@ export function selection(picker: Picker) {
   if (picker.kind === "chat") {
     keyboard.requestChat("Group", id, { chat_is_channel: false })
       .requestChat("Channel", -id, { chat_is_channel: true })
+  } else if (picker.kind === "users") {
+    keyboard.requestUsers("Choose people", id, { user_is_bot: false, max_quantity: 10 })
   } else {
     if (picker.kind === "user") keyboard.requestUsers("Select member", id, { user_is_bot: false, max_quantity: 1 })
     else keyboard.requestManagedBot("Create bot", id)
@@ -31,12 +33,17 @@ const shared = Schema.is(Schema.Struct({
   request_id: Schema.Int,
   chat_id: Schema.Int.check(Schema.isLessThan(0)),
 }))
+const sharedUsers = Schema.is(Schema.Struct({
+  request_id: Schema.Int,
+  users: Schema.Array(Schema.Struct({ user_id: Schema.Int.check(Schema.isGreaterThan(0)) }))
+    .check(Schema.isBetweenLength(1, 10)),
+}))
 
 // Fetch the secret only after the current owner has confirmed the bot ID.
 // The registry's normal enrollment path verifies the identity with getMe
 // and leaves the bot inactive until a separate approval.
 const register = Effect.fn("controller.createManagedBot")(function* (
-  userId: number, getToken: () => Promise<string>, next: Step,
+  userId: number, getToken: () => Promise<string>, review: (id: string) => Step,
 ): Render {
   const actor = yield* Operator
   if ((yield* (yield* Registry).member(actor))?.role !== "owner") return yield* new GatewayError({ kind: "Forbidden" })
@@ -50,8 +57,8 @@ const register = Effect.fn("controller.createManagedBot")(function* (
   const registry = yield* Registry
   const code = yield* registry.admin(actor, { op: "enroll", mode: "managed" })
   if (!code) return yield* new GatewayError({ kind: "Unavailable" })
-  yield* registry.enroll(code, token)
-  return yield* next
+  const submission = yield* registry.enroll(code, token)
+  return yield* review(submission)
 })
 
 export function resolveSelection(
@@ -75,6 +82,13 @@ export function resolveSelection(
     if (!shared(chat) || Math.abs(chat.request_id) !== id) return
     return picker.add(String(chat.chat_id))
   }
+  if (picker.kind === "users") {
+    const people = message.users_shared
+    if (!sharedUsers(people) || people.request_id !== id) return
+    const ids = people.users.map((person) => String(person.user_id))
+    if (new Set(ids).size !== ids.length) return
+    return picker.add(ids)
+  }
 
   // ManagedBotCreated has no request_id. Bind the next service message to
   // the owner and prompt, then require an explicit, single-use confirmation.
@@ -82,8 +96,8 @@ export function resolveSelection(
   if (!created(bot) || bot.id === ctx.me.id) return
   const userId = bot.id
   return confirm(
-    `Telegram created bot ${userId}. Fetch its token privately and submit it for approval?`,
-    register(userId, () => ctx.api.getManagedBotToken(userId), picker.cancel),
+    `Telegram created bot ${userId}. Fetch its token privately and verify it? You’ll review the bot before approval. Cancelling leaves it in Telegram.`,
+    register(userId, () => ctx.api.getManagedBotToken(userId), picker.review),
     picker.cancel,
   )
 }

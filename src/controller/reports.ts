@@ -1,9 +1,40 @@
 import { Effect, Option } from "effect"
 import { GatewayError, Registry } from "../services/contracts.ts"
-import { Reports, type Period, type Subscription } from "../services/reports.ts"
-import { back, button, Operator, prompt, type Button, type Render, type Step } from "./ui.ts"
+import { Reports, type Days, type UsageScope, type Period, type Subscription } from "../services/reports.ts"
+import { back, button, Operator, timestamp, prompt, type Button, type Render, type Step } from "./ui.ts"
 
 const unavailable = () => new GatewayError({ kind: "Unavailable" })
+
+export const usage = Effect.fn("controller.usage")(function* (
+  cancel: Step, scope: UsageScope = {}, label = "Gateway", days: Days = 1,
+): Render {
+  const reports = yield* Effect.serviceOption(Reports)
+  if (Option.isNone(reports)) return yield* unavailable()
+  const data = yield* reports.value.usage(yield* Operator, days, scope)
+  const { values, start, sent, denied, failed, limited, unknown } = data
+  const tick = (i: number) => days === 1 ? String(i).padStart(2, "0") + ":00"
+    : timestamp(start + i * 86_400_000).slice(5, 10)
+  const title = label + " · Usage"
+  const detail = "Accepted sends by " + (days === 1 ? "hour" : "day") + " · UTC"
+  const rows = [
+    ([1, 7, 30] as const).map((n) => button((n === days ? "✓ " : "") + (n === 1 ? "Today" : n + " days"),
+      usage(cancel, scope, label, n))),
+    [button("Refresh", usage(cancel, scope, label, days)), back(cancel)],
+  ]
+  return {
+    text: [
+      title, detail, values.map((count, i) => tick(i) + " · " + count).join("\n"),
+      `Sent · ${sent}\nDenied · ${denied}\nFailed · ${failed}\nRate limited · ${limited}\nDelivery unknown · ${unknown}`,
+    ].join("\n\n"),
+    widget: {
+      title, detail, rows,
+      metrics: [["Sent", sent], ["Denied", denied], ["Failed", failed], ["Limited", limited], ["Unknown", unknown]],
+      chart: { values, first: tick(0), last: tick(values.length - 1) },
+    },
+    rows,
+  }
+})
+
 export const reports = Effect.fn("controller.reports")(function* (home: Step): Render {
   const actor = yield* Operator
   const role = (yield* (yield* Registry).member(actor))?.role
@@ -11,11 +42,16 @@ export const reports = Effect.fn("controller.reports")(function* (home: Step): R
   const services = yield* Effect.serviceOption(Reports)
   if (Option.isNone(services)) return yield* unavailable()
   const service = services.value
-  const summary = (period: Period): Step => Effect.map(service.summary(actor, period),
-    (text) => ({ text, rows: [[back(reports(home))]] }))
+  const summary = (period: Period): Step => Effect.map(service.summary(actor, period), (text) => {
+    const rows = [[back(reports(home))]]
+    const [title, ...lines] = text.split("\n\n")
+    return { text, rows, widget: { title: title!, detail: lines.join("\n"), rows } }
+  })
   const rows: Button[][] = [
+    [button("Usage chart", usage(reports(home)))],
     [button("Yesterday", summary("daily")), button("Last week", summary("weekly"))],
   ]
+  const navigation = [...rows, [back(home)]]
   if (role === "owner") {
     const preferences = yield* service.settings(actor)
     const toggle = (name: Subscription, label: string) => button(
@@ -27,6 +63,10 @@ export const reports = Effect.fn("controller.reports")(function* (home: Step): R
   }
   rows.push([back(home)])
   return {
+    widget: {
+      title: "Usage reports · UTC", rows: navigation,
+      detail: role === "owner" ? "Use Keyboard view to change subscriptions." : "View recent and completed periods.",
+    },
     text: [
       "Usage reports · UTC",
       "Review completed days and Monday–Sunday weeks. Each accepted send counts once, including albums.",

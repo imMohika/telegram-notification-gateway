@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
+import permissionsPage from "./permissions.html" with { type: "text" }
 import { Clock, Effect, Schema } from "effect"
 import { describe, effectivePolicy, status, target, timestamp } from "../controller/ui.ts"
 import { GatewayError, methods, Policy, Registry, type AdminCommand, type ControllerTool, type ToolSession } from "../services/contracts.ts"
 import { describeRules } from "../services/policy.ts"
 import { invalid } from "../services/registry/schema.ts"
 
-export const permissionsPage = readFileSync(new URL("./permissions.html", import.meta.url), "utf8")
+export { permissionsPage }
 export type PermissionTarget = Extract<ControllerTool, { purpose: "permissions" }>["target"]
 
 const fields = Policy.fields

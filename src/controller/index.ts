@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto"
 import { Menu } from "@grammyjs/menu"
 import { Clock, Effect, Layer, Redacted, Schema } from "effect"
 import { Bot, GrammyError, type Context } from "grammy"
@@ -8,6 +7,7 @@ import type { Role } from "../services/roles.ts"
 import { resolveSelection, selection } from "./selection.ts"
 import { button, Operator, type Button, type Page, type Step } from "./ui.ts"
 import { home } from "./views.ts"
+import { opaqueId, widgetHtml, widgetState } from "./widget.ts"
 
 interface Session {
   messageId: number
@@ -20,6 +20,7 @@ interface Session {
   copy: Page["code"] | null
   miniApp: Page["miniApp"]
   example: Page["example"]
+  widget: ReturnType<typeof widgetState>
 }
 
 // grammY treats menu coordinates as hexadecimal. Validate the whole coordinate
@@ -144,18 +145,18 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
           }
           closeSession(actor)
           await callback.answerCallbackQuery().catch(() => undefined)
-          await render(callback, item.next)
+          await render(callback, item.next, item.openWidget, session.widget)
         })
       }
       range.row()
     }
   })
 
-  async function render(ctx: Context, step: Step) {
+  async function render(ctx: Context, step: Step, widgets = false, previous?: Session["widget"]): Promise<boolean> {
     const actor = String(ctx.from?.id)
     const member = await run(registry.member(actor))
     const role = member?.role
-    if (!role) return
+    if (!role) return false
     const screen: Page = fit(await run(step.pipe(
       Effect.provideService(Operator, actor),
       Effect.provideService(Reader, actor),
@@ -171,20 +172,35 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       Effect.withSpan("controller.interaction", { attributes: { updateId: ctx.update.update_id } }),
     )))
     const latest = await run(registry.member(actor))
-    if (latest?.revision !== member.revision || latest.role !== role) return
-    if (screen.picker && role !== "owner") return
-    if (screen.picker?.kind === "bot" && !ctx.me.can_manage_bots) {
+    if (latest?.revision !== member.revision || latest.role !== role) return false
+    if (screen.picker && role !== "owner") return false
+    if (screen.picker?.kind === "bot" && !bot.botInfo.can_manage_bots) {
+      const retry = Effect.gen(function* () {
+        if ((yield* registry.member(actor))?.role !== "owner") return yield* home()
+        const refreshed = yield* Effect.promise(() => bot.api.getMe().catch(() => undefined))
+        if (refreshed) bot.botInfo = refreshed
+        return screen
+      })
       return render(ctx, Effect.succeed({
-        text: "Enable bot management for the controller in @BotFather and restart the controller. For an existing bot, use Add bot.",
-        rows: [[button("‹ Back", screen.picker.cancel)]],
+        text: "Enable bot management for this controller in @BotFather, then tap Check again. You can also connect an existing bot.",
+        rows: [
+          [button("Check again", retry)],
+          [button("‹ Back", screen.picker.cancel)],
+        ],
       }))
     }
-    const tool = screen.tool
+    const available = widgetState(screen, previous?.escape)
+    const widget = widgets ? available : undefined
+    const tool = widget ? undefined : screen.tool
     const toolId = crypto.randomUUID()
     const labels = {
       permissions: "Edit permissions in Mini App",
       activity: "Filter activity in Mini App",
       simulator: "Open request simulator",
+    }
+    const rows = screen.rows.map((row) => row.map((entry) => ({ ...entry, nonce: opaqueId() })))
+    if (available && !widgets) {
+      rows.push([{ ...button("Widget view", Effect.succeed(screen)), openWidget: true, nonce: opaqueId() }])
     }
     const state: Session = {
       messageId: 0,
@@ -192,10 +208,9 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       role,
       picker: screen.picker && selection(screen.picker),
       expires: await run(Clock.currentTimeMillis) + ttl,
-      rows: screen.rows.map((row) => row.map((entry) => ({
-        ...entry, nonce: randomBytes(16).toString("base64url"),
-      }))),
-      input: screen.input,
+      widget,
+      rows: widget ? [[{ ...button("Keyboard view", Effect.succeed(screen)), nonce: widget.escape }]] : rows,
+      input: widget ? undefined : screen.input,
       copy: screen.code,
       miniApp: tool ? {
         text: labels[tool.purpose], url: publicOrigin + "/miniapp/" + tool.purpose + "/" + toolId,
@@ -212,10 +227,30 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     }
     const text = [screen.text, screen.command, state.copy && Redacted.value(state.copy)].filter(Boolean).join("\n\n")
     try {
-      if (state.picker) {
+      if (widget) {
+        try {
+          if (previous && ctx.widgetQuery?.message_id) {
+            await ctx.api.editMessageWidgetData(Number(actor), ctx.widgetQuery.message_id, { chat_data: widget.data })
+            state.messageId = ctx.widgetQuery.message_id
+          } else {
+            const message = await ctx.api.sendWidget(Number(actor), widgetHtml, {
+              chat_data: widget.data, allow_queries: true, protect_content: true,
+              caption: "Notification gateway · Use Keyboard view for full details and controls.",
+              reply_markup: menu,
+            })
+            state.messageId = message.message_id
+          }
+          return true
+        } catch {
+          // Never replay the step to recover from a Telegram rendering failure.
+          return await render(ctx, Effect.succeed({
+            ...screen, text: "Widget unavailable. Continue with the keyboard.\n\n" + screen.text,
+          }), false, previous)
+        }
+      } else if (state.picker) {
         const prompt = await ctx.reply(text, { reply_markup: state.picker.keyboard, protect_content: true })
         state.messageId = prompt.message_id
-      } else if (ctx.callbackQuery?.message) {
+      } else if (ctx.callbackQuery?.message && !previous) {
         await ctx.editMessageText(text, options)
         state.messageId = ctx.callbackQuery.message.message_id
       } else {
@@ -225,6 +260,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       if (tool && sessions.get(actor) === state) {
         registry.toolSessions.set(actor, { tool, id: toolId, expires: state.expires, role, revision: member.revision })
       }
+      return false
     } finally {
       if (state.copy) state.copy = null
       // A prompt that failed to render must not consume the next chat message.
@@ -233,12 +269,39 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
   }
 
   bot.use(menu)
-  bot.command(["start", "cancel"], async (ctx) => {
+  bot.on("widget_query", async (ctx) => {
+    const query = ctx.widgetQuery
+    const actor = String(query.from.id)
+    const active = sessions.get(actor)
+    const widget = active?.widget
+    const action = widget?.actions.get(query.data)
+    const answer = (data: string) => ctx.answerWidgetQuery({ data }).catch(() => undefined)
+    if (!active || !widget || !action || !active.messageId || query.message_id !== active.messageId ||
+      query.inline_message_id !== undefined || query.widget_id !== undefined || query.type?.type !== "data") {
+      await answer("expired")
+      return
+    }
+    closeSession(actor)
+    // Answer within Telegram's window even if a message edit is slow.
+    let pending = true
+    const timer = setTimeout(() => {
+      pending = false
+      void answer("waiting")
+    }, 5_000)
+    let result = "expired"
+    try {
+      result = await render(ctx, action.next, true, widget) ? "updated" : "chat"
+    } finally {
+      clearTimeout(timer)
+      if (pending) await answer(result)
+    }
+  })
+  bot.command(["start", "cancel", "widget"], async (ctx) => {
     const actor = String(ctx.from?.id)
     const previous = sessions.get(actor)
     closeSession(actor)
     if (previous?.picker) await ctx.reply("Selection closed.", { reply_markup: { remove_keyboard: true } })
-    await render(ctx, home())
+    await render(ctx, home(), ctx.hasCommand("widget"))
   })
   bot.on("message", async (ctx, next) => {
     const actor = String(ctx.from.id)
@@ -313,7 +376,7 @@ export const pollController = Effect.fn("controller.poll")(function* (bot: Bot) 
       yield* Effect.logInfo("Controller polling started")
     }
     const updates = yield* call((signal) => bot.api.getUpdates({
-      offset, timeout: 25, allowed_updates: ["message", "callback_query"],
+      offset, timeout: 25, allowed_updates: ["message", "callback_query", "widget_query"],
     }, signal)).pipe(Effect.catch((error) => retry(error).pipe(Effect.as([]))))
     for (const update of updates) {
       yield* call(() => bot.handleUpdate(update)).pipe(

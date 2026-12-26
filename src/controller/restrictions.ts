@@ -20,7 +20,8 @@ function attachments(policy: Policy, done: Update): Step {
       return [button((enabled ? "✓ " : "") + kind, attachments({ ...policy, mediaTypes: next }, done))]
     })
     rows.push([back(done(policy))])
-    return { text: "Allowed media types\n\nThe gateway checks every album item. A thumbnail counts as a photo.", rows }
+    const detail = "The gateway checks every album item. A thumbnail counts as a photo."
+    return { text: "Allowed media types\n\n" + detail, rows, widget: { title: "Allowed media types", detail, rows } }
   })
 }
 
@@ -99,6 +100,14 @@ export function restrictions(policy: Policy, bot: boolean, finish: Update): Step
     rows.push([back(finish(policy))])
     return {
       text: ["Content rules", ...describeRules(policy), "These changes stay in the draft until you confirm the policy."].join("\n\n"),
+      widget: {
+        title: "Content rules · Draft",
+        detail: [
+          policy.allowFormatting === false ? "Plain text only" : "Formatting allowed",
+          policy.maxUploadBytes && "Upload limit · " + policy.maxUploadBytes + " bytes",
+        ].filter(Boolean).join("\n"),
+        rows,
+      },
       rows,
     }
   })

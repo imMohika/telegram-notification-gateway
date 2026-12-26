@@ -44,6 +44,8 @@
 
 ## 4. Telegram administration and enrollment
 
+- [x] Verify private widgets, stale actions, keyboard fallback, draft preservation, usage charts, quick limits, expiry and callback selection with the local Telegram double.
+
 - [x] Run one dedicated grammY controller through long polling. Bridge callbacks into the shared Effect runtime. Test startup, interruption and restart without duplicate pollers.
 - [x] Authorize every command, text step and callback by numeric user ID and private chat. Test unauthorized users, group chats, stale buttons and replayed confirmations.
 - [x] Build [Home and the management views](./SPEC.md#controller-experience) with inline menus, pagination, Back, Cancel and destructive-action confirmation.

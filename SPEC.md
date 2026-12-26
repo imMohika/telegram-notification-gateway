@@ -193,6 +193,13 @@ Owners configure one destination per bot and credential. A token-only relay has 
 
 ### Controller experience
 
+Keep the private keyboard complete. Offer **Widget view** on Home, bot and credential screens, permission drafts, activity, reports and callback screens. `/widget` opens the dashboard directly. **Keyboard view** returns to the current page and draft. Use a standard keyboard when widget delivery or editing fails. The Mini App is optional. Keep the CLI exchange available for secret transfer.
+
+Use private, unshared widgets. Treat widget queries as untrusted navigation and draft input. Bind each choice to the current actor, role, private chat, message and five-minute session. Rotate opaque choices on every update. Never expose credentials, exchange codes, endpoints, templates, message content or arbitrary HTML in widget data. Require a separate keyboard action for persistence, including subscriptions and confirmations.
+
+Show accepted sends by hour today or by day for 7 or 30 UTC calendar days including today. Preserve bot and credential scope. Separate failed requests, denied requests and unknown delivery. Apply activity filters before pagination. Permission presets change only the draft method list. Text includes getMe and sendMessage. Media adds photo, document, album and rich sends. Interactive adds both edit methods, getUpdates and answerCallbackQuery to Media. Callback delivery still requires separate activation.
+
+
 A dedicated grammY bot uses [long polling](https://grammy.dev/guide/deployment-types) and [inline menus](https://grammy.dev/plugins/menu.html). It talks directly to Telegram. It never consumes updates on behalf of registered notification bots.
 
 | View | Actions |

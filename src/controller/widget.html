@@ -1,0 +1,101 @@
+<style>
+  h2 { font-size: 18px; margin: 0 0 5px; line-height: 1.2; }
+  p { margin: 4px 0 9px; font-size: 14px; white-space: pre-line; }
+  h2, p, button { overflow-wrap: anywhere; }
+  .row, .numbers, .chart, .axis { display: flex; gap: 5px; }
+  .row { margin-top: 5px; }
+  .numbers { flex-wrap: wrap; margin: 9px 0; gap: 9px; }
+  .metric { flex: 1 1 25%; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+  .metric b { display: block; font-size: 19px; }
+  .chart { align-items: flex-end; height: 56px; gap: 2px; border-bottom: 1px solid var(--tg-theme-section-separator-color); }
+  .bar { flex: 1; background: var(--tg-theme-link-color); border-radius: 3px 3px 0 0; }
+  .axis { justify-content: space-between; font-size: 12px; margin: 4px 0 10px; }
+  button { flex: 1; min-width: 0; min-height: 36px; padding: 7px 3px; font-size: 14px; border: 0; border-radius: 8px;
+    background: var(--tg-theme-secondary-bg-color); color: var(--tg-theme-link-color); }
+  .selected { background: var(--tg-theme-button-color); color: var(--tg-theme-button-text-color); }
+  button:active { opacity: .7; }
+  #notice { font-size: 13px; margin-top: 5px; }
+  .compact button { min-height: 30px; padding: 4px 2px; font-size: 13px; }
+  .compact .row { margin-top: 3px; }
+  .compact p { font-size: 13px; line-height: 1.2; }
+</style>
+<div id="screen"></div><div id="notice"></div>
+<script>
+  const widget = TelegramWidget
+  const screenRoot = document.getElementById("screen")
+  const notice = document.getElementById("notice")
+  let current, busy
+  function add(parent, tag, text, style) {
+    const el = document.createElement(tag)
+    if (style) el.className = style
+    if (text !== undefined) el.textContent = text
+    parent.appendChild(el)
+    return el
+  }
+  async function choose(key, index) {
+    if (busy || key !== current) return
+    busy = true
+    notice.textContent = "Updating…"
+    try {
+      const answer = await widget.request(key + "." + index)
+      if (key !== current) return
+      notice.textContent = answer.result === "waiting" ? "Waiting for Telegram. Check the latest message." :
+        answer.result === "updated" ? "Updating…" :
+        answer.result === "chat" ? "Continue in the latest chat message." : "Menu expired. Send /start."
+    } catch (error) {
+      if (key !== current) return
+      busy = false
+      notice.textContent = error.code === "RATE_LIMITED" ? "Wait a few seconds and try again." : "Try again or use Keyboard view."
+    }
+  }
+  function draw() {
+    const data = JSON.parse(widget.chatData)
+    current = data.key
+    busy = false
+    screenRoot.textContent = notice.textContent = ""
+    screenRoot.className = ""
+    add(screenRoot, "h2", data.title)
+    if (data.detail) add(screenRoot, "p", data.detail)
+    if (data.metrics) {
+      const strip = add(screenRoot, "div", "", "numbers")
+      for (const [label, value] of data.metrics) {
+        const metric = add(strip, "div", "", "metric")
+        add(metric, "b", String(value))
+        add(metric, "span", label)
+      }
+    }
+    if (data.chart) {
+      const { values, first, last } = data.chart
+      const peak = Math.max(...values)
+      if (peak) {
+        const chart = add(screenRoot, "div", "", "chart")
+        for (const n of values) {
+          const bar = add(chart, "div", "", "bar")
+          bar.style.height = (n ? Math.max(2, Math.round(56 * n / peak)) : 0) + "px"
+        }
+        const axis = add(screenRoot, "div", "", "axis")
+        add(axis, "span", first)
+        add(axis, "span", "Peak " + peak)
+        add(axis, "span", last)
+      } else add(screenRoot, "p", "No accepted sends in this period.")
+    }
+    let i = 0
+    for (const labels of data.rows) {
+      const row = add(screenRoot, "div", "", "row")
+      for (const label of labels) {
+        const index = i++
+        const button = add(row, "button", label, label.startsWith("✓ ") ? "selected" : "")
+        button.addEventListener("click", () => choose(data.key, index))
+      }
+    }
+    if (screenRoot.offsetHeight > 530) screenRoot.className = "compact"
+    if (screenRoot.offsetHeight > 540) {
+      screenRoot.textContent = ""
+      add(screenRoot, "h2", data.title)
+      add(screenRoot, "p", "This screen needs more room. Tap Keyboard view below to continue.")
+    }
+  }
+  widget.onEvent("chatDataChanged", draw)
+  draw()
+  widget.ready()
+</script>

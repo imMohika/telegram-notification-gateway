@@ -1,9 +1,12 @@
+import { deflateSync } from "node:zlib"
+import { Channels } from "../src/inbound/channels.ts"
+import { Intake } from "../src/inbound/intake.ts"
 import { expect, test } from "bun:test"
 import { Clock, Effect, Fiber, Layer, Logger, Redacted } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { Bot } from "grammy"
-import type { ChatShared, ManagedBotCreated, UsersShared } from "grammy/types"
+import type { ChatShared, ManagedBotCreated, UsersShared, WidgetQuery } from "grammy/types"
 import { showHome } from "../src/pilot/menu.ts"
 import { pollController, wireController } from "../src/controller/index.ts"
 import { roleFor } from "../src/services/roles.ts"
@@ -115,6 +118,9 @@ function checkClaimCommand(view: View) {
 const harness = Effect.fn("test.controller")(function* (registry?: Registry["Service"]) {
   const data = fixture()
   const views: View[] = []
+  const widgets = {
+    html: "", states: [] as string[], answers: [] as string[], fail: false, polling: false,
+  }
   const calls: string[] = []
   const managed = { requested: [] as number[], token: fixtureTokens.managed }
   const poll = { inFlight: 0, max: 0, starts: 0, stopped: 0, conflict: false, started: Promise.withResolvers<void>() }
@@ -133,7 +139,29 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
           return ok(managed.token)
         }
         if (method === "answerCallbackQuery") return ok(true)
+        if (method === "sendWidget" || method === "editMessageWidgetData") {
+          if (widgets.fail) return Response.json({ ok: false, error_code: 400, description: "Unavailable" })
+          const body = await req.json() as View & {
+            chat_data: string; html: string; allow_queries: boolean; protect_content: boolean
+            is_shared?: boolean; public_data?: string
+          }
+          if (body.is_shared || body.public_data || Buffer.byteLength(body.chat_data) > 1024) {
+            return Response.json({ ok: false, error_code: 400, description: "Invalid state" })
+          }
+          widgets.states.push(body.chat_data)
+          if (method === "editMessageWidgetData") return ok(true)
+          if (!body.protect_content || !body.allow_queries) return Response.json({ ok: false, error_code: 400 })
+          widgets.html = body.html
+          const view = { message_id: ++messageId, text: "", reply_markup: body.reply_markup }
+          views.push(view)
+          return ok({ ...view, chat: chat(Number(admin)), date: 1, from: robot })
+        }
+        if (method === "answerWidgetQuery") {
+          widgets.answers.push((await req.json() as { data: string }).data)
+          return ok(true)
+        }
         if (method === "getUpdates") {
+          widgets.polling = (await req.json() as { allowed_updates: string[] }).allowed_updates.includes("widget_query")
           if (poll.conflict) {
             poll.conflict = false
             return Response.json({ ok: false, error_code: 409, description: "SENSITIVE_FIXTURE" }, { status: 409 })
@@ -205,8 +233,232 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
   const choose = (label: string, actor = Number(admin)) => press(lookup(label), actor)
   const buttons = () => last().reply_markup.inline_keyboard.flat().map((button) => button.text)
   const copied = () => last().reply_markup.inline_keyboard.flat().find((key) => key.copy_text)?.copy_text?.text
-  return { ...data, bot, poll, views, calls, last, send, press, lookup, choose, buttons, copied, service, managedToken: managed }
+  const state = () => JSON.parse(widgets.states.at(-1)!) as {
+    key: string; rows: string[][]; title: string; detail: string; chart: { values: number[] }
+  }
+  const choice = (label: string) => {
+    const { key, rows } = state()
+    const index = rows.flat().indexOf(label)
+    if (index < 0) throw new Error("Missing widget action " + label)
+    return key + "." + index
+  }
+  const query = (value: string, override: Partial<WidgetQuery> = {}) => Effect.promise(() => bot.handleUpdate({
+    update_id: ++update,
+    widget_query: {
+      id: String(update), chat_instance: "widget", from: user(Number(admin)), chat: chat(Number(admin)),
+      message_id: last().message_id, type: { type: "data" }, data: value, ...override,
+    },
+  }))
+  const tap = (label: string) => query(choice(label))
+  return { ...data, bot, poll, views, calls, last, send, press, lookup, choose, buttons, copied, service, managedToken: managed,
+    widgets, state, choice, query, tap }
 })
+
+test("Add bot hands off to native creation or optional token entry without issuing a code on a widget query", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    yield* t.send("/widget")
+    yield* t.tap("Add bot")
+    expect(t.buttons()).toContain("Connect an existing bot")
+    expect(t.changes).toHaveLength(0)
+    expect(t.widgets.states.some((data) => data.includes("setup="))).toBe(false)
+    yield* t.choose("Connect an existing bot")
+    expect(t.changes).toEqual([{ op: "enroll", mode: "managed" }])
+  }).pipe(Effect.scoped)))
+
+test("widgets navigate in place and hand unsaved permission drafts to the keyboard for confirmation", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    yield* t.send("/start")
+    const old = t.lookup("Settings")
+    yield* t.choose("Widget view")
+    expect(t.buttons()).toEqual(["Keyboard view"])
+    const keyboard = t.lookup("Keyboard view")
+    expect(Buffer.byteLength(t.widgets.html)).toBeLessThanOrEqual(32768)
+    expect(deflateSync(t.widgets.html, { level: 9 }).length).toBeLessThanOrEqual(4096)
+    expect(t.widgets.html.includes("TelegramWidget")).toBe(true)
+    yield* t.press(old)
+    const first = t.choice("Managed bots")
+    yield* t.query(first)
+    yield* t.query(first)
+    expect(t.widgets.answers).toEqual(["updated", "expired"])
+    for (const name of ["@managed_bot · active", "Permissions", "Text only", "Rate limit", "60"]) yield* t.tap(name)
+    expect(t.widgets.states.length).toBe(7)
+    expect(t.calls.filter((call) => call === "sendWidget")).toHaveLength(1)
+    expect(t.changes).toHaveLength(0)
+    yield* t.press(keyboard)
+    expect(t.last().text.includes("60 units/min")).toBe(true)
+    expect(t.last().text.includes("sendPhoto")).toBe(false)
+    yield* t.choose("Widget view")
+    yield* t.tap("Methods")
+    yield* t.tap("sendPhoto")
+    yield* t.tap("‹ Back")
+    const review = t.choice("Review changes")
+    yield* t.query(review)
+    expect(t.widgets.answers.at(-1)).toBe("chat")
+    expect(t.last().text.includes("sendPhoto")).toBe(true)
+    expect(t.buttons()).toContain("Confirm")
+    expect(t.buttons()).not.toContain("Widget view")
+    yield* t.query(review)
+    expect(t.changes).toHaveLength(0)
+    yield* t.choose("Confirm")
+    const command = t.changes[0]
+    if (command?.op !== "botPolicy") throw new Error("Missing policy")
+    expect(command.policy.methods).toEqual(["getMe", "sendMessage", "sendPhoto"])
+    expect(command.policy.chats).toEqual(["-123"])
+    expect(command.policy.limit).toBe(60)
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))))
+
+test("widgets reject cross-user, non-private, forged, shared, wrong-message and expired requests", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    yield* t.send("/widget", 77)
+    expect(t.widgets.states).toHaveLength(0)
+    yield* t.send("/widget")
+    const value = t.choice("Managed bots")
+    expect(Buffer.byteLength(value)).toBeLessThanOrEqual(64)
+    yield* t.query(value, { from: user(43), chat: chat(43) })
+    yield* t.query(value, { chat: { type: "group", id: -123, title: "group" } })
+    yield* t.query(value, { message_id: 999 })
+    yield* t.query(value, { widget_id: "shared" })
+    yield* t.query(value, { inline_message_id: "inline" })
+    yield* t.query("invalid")
+    yield* TestClock.adjust("5 minutes")
+    yield* t.query(value)
+    expect(t.widgets.states).toHaveLength(1)
+    expect(t.widgets.answers.every((reply) => reply === "expired")).toBe(true)
+    yield* t.send("/widget", 45)
+    expect(t.state().rows.flat()).not.toContain("Add bot")
+    yield* t.query(t.choice("Managed bots"), { from: user(45), chat: chat(45) })
+    yield* t.query(t.choice("@managed_bot · active"), { from: user(45), chat: chat(45) })
+    expect(t.state().rows.flat()).not.toContain("Permissions")
+    expect(t.changes).toHaveLength(0)
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))))
+
+test("widget failures preserve keyboard navigation and quick grant choices", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    t.widgets.fail = true
+    yield* t.send("/widget")
+    expect(t.buttons()).toContain("Credentials")
+    t.widgets.fail = false
+    yield* t.choose("Credentials")
+    yield* t.choose("New virtual token")
+    yield* t.send("Expiry test")
+    yield* t.choose("@managed_bot")
+    yield* t.choose("Expiry")
+    yield* t.choose("7 days")
+    yield* t.choose("Widget view")
+    t.widgets.fail = true
+    yield* t.tap("Text only")
+    expect(t.last().text.includes("Widget unavailable")).toBe(true)
+    yield* t.choose("Review changes")
+    yield* t.choose("Confirm")
+    const command = t.changes[0]
+    if (command?.op !== "issue") throw new Error("Expected grant")
+    expect(command.expiresAt).toBe(7 * 86_400_000)
+    expect(command.policy.methods).toEqual(["getMe", "sendMessage"])
+    expect(t.widgets.states.every((data) => !data.includes("TEMPORARY_CODE"))).toBe(true)
+    expect(t.buttons()).not.toContain("Widget view")
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))))
+
+test("scoped usage and activity filters work with SQLite and private widget queries", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    const creds = yield* provision(fx)
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    const { bots, credentials } = yield* fx.registry.snapshot()
+    const managed = bots.find((bot) => bot.mode === "managed")!
+    const grant = credentials.find((item) => item.kind === "virtual")!
+    const now = yield* Clock.currentTimeMillis
+    const sample: Activity = {
+      requestId: "yesterday", at: now - 86_400_000, method: "sendMessage", botId: managed.id,
+      credentialId: grant.id, status: 200, outcome: "accepted", category: null, durationMs: 14,
+    }
+    yield* fx.registry.record(sample)
+    yield* fx.registry.record({ ...sample, requestId: "refused", at: now, status: 403, outcome: "denied" })
+    yield* fx.registry.record({ ...sample, requestId: "other", botId: bots.find((b) => b.mode === "relay")!.id,
+      credentialId: null, at: now })
+    yield* t.send("/widget")
+    yield* t.tap("Usage chart")
+    expect(t.state().chart.values.reduce((a, b) => a + b)).toBe(1)
+    yield* t.tap("7 days")
+    expect(t.state().chart.values).toEqual([0, 0, 0, 0, 0, 1, 1])
+    yield* t.tap("‹ Back")
+    yield* t.tap("Managed bots")
+    yield* t.tap("@test_103_bot · active")
+    yield* t.tap("Usage chart")
+    yield* t.tap("30 days")
+    expect(t.state().chart.values).toHaveLength(30)
+    expect(t.state().chart.values.slice(-2)).toEqual([1, 0])
+    yield* t.tap("‹ Back")
+    yield* t.tap("Activity")
+    yield* t.tap("Denied")
+    yield* t.choose("Keyboard view")
+    expect(t.last().text.includes("refused")).toBe(true)
+    expect(t.last().text.includes("yesterday")).toBe(false)
+    expect(t.last().text.includes("other")).toBe(false)
+    yield* t.send("/widget")
+    for (const action of ["Credentials", "SDK · active", "Usage chart", "7 days"]) yield* t.tap(action)
+    expect(t.state().chart.values.slice(-2)).toEqual([1, 0])
+    yield* t.send("/widget")
+    yield* t.tap("Reports")
+    expect(t.state().rows.flat().some((label) => label.includes("Alerts"))).toBe(false)
+    yield* t.choose("Keyboard view")
+    expect(t.buttons()).toContain("Alerts · Off")
+    for (const secret of [...Object.values(creds), ...Object.values(fixtureTokens), fx.origin]) {
+      expect(t.widgets.states.some((state) => state.includes(secret))).toBe(false)
+    }
+  }))))
+
+test("callback user selection is prompt-bound and saved only after keyboard review", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    yield* provision(fx)
+    const snapshot = yield* fx.registry.snapshot()
+    const bot = snapshot.bots.find((b) => b.mode === "managed")!
+    const grant = snapshot.credentials.find((c) => c.kind === "virtual")!
+    yield* fx.registry.admin(admin, {
+      op: "botPolicy", target: target(bot), policy: { ...bot.policy, methods },
+    })
+    const latest = yield* fx.registry.snapshot()
+    const current = latest.bots.find((b) => b.id === bot.id)!
+    const item = latest.credentials.find((c) => c.id === grant.id)!
+    yield* fx.registry.admin(admin, {
+      op: "credentialPolicy", target: target(item), policy: { ...item.policy, methods },
+      bots: [target(current)], expiresAt: null,
+    })
+    const intake = yield* Intake.pipe(Effect.provideContext(fx.context))
+    const channels = yield* Channels.pipe(Effect.provideContext(fx.context))
+    const recipient = { botId: bot.id, credentialId: grant.id }
+    yield* intake.configure(admin, target(current), true, 0)
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    yield* t.send("/widget")
+    for (const action of ["Managed bots", "@test_103_bot · active", "Credentials · 1", "SDK · active",
+      "Callback delivery", "Long polling", "Pick people"]) yield* t.tap(action)
+    const prompt = t.last()
+    const picker = prompt.reply_markup.keyboard?.[0]?.[0]?.request_users
+    if (!picker) throw new Error("Missing native people picker")
+    expect(picker.user_is_bot).toBe(false)
+    expect(picker.max_quantity).toBe(10)
+    const share = (request_id: number, ids = [123, 456]) => ({
+      users_shared: { request_id, users: ids.map((user_id) => ({ user_id })) },
+    })
+    yield* t.service(share(0))
+    yield* t.service(share(picker.request_id), 43)
+    yield* t.service(share(picker.request_id, [123, 123]))
+    yield* t.service(share(picker.request_id), Number(admin), prompt.message_id)
+    expect(t.last() === prompt).toBe(true)
+    yield* t.service(share(picker.request_id))
+    expect(t.views.at(-2)?.reply_markup.remove_keyboard).toBe(true)
+    expect(t.last().text.includes("123, 456")).toBe(true)
+    yield* t.choose("Widget view")
+    yield* t.tap("1 day")
+    yield* t.tap("Continue")
+    expect((yield* channels.status(recipient)).mode).toBeNull()
+    yield* t.choose("Confirm")
+    expect((yield* channels.status(recipient)).rules).toEqual({ users: ["123", "456"], singleUse: true, ttl: 86400 })
+  }))))
 
 test("viewers can inspect and operators can contain incidents without gaining owner privileges", () =>
   Effect.runPromise(Effect.gen(function* () {
@@ -314,7 +566,7 @@ test("Telegram-managed creation verifies the selected token and waits for separa
     expect(before.map(({ status }) => status)).toEqual(["pending"])
     expect(before[0]?.telegramId).toBe("103")
     expect(before[0]?.mode).toBe("managed")
-    yield* t.choose("@test_103 · pending")
+    expect(t.last().text).toContain("Submission · " + before[0]!.id)
     yield* t.choose("Approve")
     yield* t.choose("Confirm")
     expect((yield* registry.snapshot()).bots[0]?.status).toBe("active")
@@ -331,9 +583,7 @@ test("native creation rejects expired prompts, disabled management and mismatche
     t.bot.botInfo = { ...t.bot.botInfo, can_manage_bots: false }
     yield* t.choose("Create with Telegram")
     expect(t.last().text).toContain("@BotFather")
-    t.bot.botInfo = { ...t.bot.botInfo, can_manage_bots: true }
-    yield* t.choose("‹ Back")
-    yield* t.choose("Create with Telegram")
+    yield* t.choose("Check again")
     yield* TestClock.adjust("5 minutes")
     yield* t.service(created(103))
     expect(t.last().text).toContain("expired")
@@ -561,6 +811,7 @@ test("the polling fiber releases getUpdates on interruption before a restart", (
       yield* Fiber.interrupt(fiber)
       yield* waitFor(() => t.poll.stopped === iteration)
     }
+    expect(t.widgets.polling).toBe(true)
     expect(t.poll.max).toBe(1)
     expect(t.poll.inFlight).toBe(0)
     expect(t.calls).not.toContain("deleteWebhook")
@@ -948,9 +1199,13 @@ test("member selection binds one private picker, scopes the operator and invalid
     expect((yield* registry.member("778"))?.botIds).toEqual([assigned.id])
     yield* t.send("/start", actor)
     expect(t.last().text).toContain("Active bots · 1")
-    for (const label of ["Audit history", "Members", "Reports", "Notifications"]) {
+    for (const label of ["Audit history", "Members", "Reports", "Notifications", "Usage chart"]) {
       expect(t.buttons()).not.toContain(label)
     }
+    yield* t.send("/widget", actor)
+    expect(t.state().rows.flat()).not.toContain("Usage chart")
+    expect(t.state().rows.flat()).not.toContain("Reports")
+    yield* t.choose("Keyboard view", actor)
     yield* t.choose("Managed bots", actor)
     expect(t.buttons()).not.toContain("@test_1602 · active")
     yield* t.choose("@test_1601 · active", actor)

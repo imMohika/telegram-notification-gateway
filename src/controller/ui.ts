@@ -14,16 +14,29 @@ export type Render = Effect.fn.Return<Page, GatewayError, Dependencies>
 export interface Button {
   text: string
   next: Step
+  openWidget?: boolean
+}
+
+// Only navigation and draft actions belong here. Telegram also delivers
+// background requests as widget queries, without proof of a human tap.
+export interface Widget {
+  title: string
+  detail?: string
+  metrics?: readonly [string, string | number][]
+  chart?: { values: readonly number[]; first: string; last: string }
+  rows: readonly (readonly Button[])[]
 }
 
 export type Picker =
   | { kind: "user"; cancel: Step; add: (userId: string) => Step }
   | { kind: "chat"; cancel: Step; add: (chatId: string) => Step }
-  | { kind: "bot"; cancel: Step }
+  | { kind: "users"; cancel: Step; add: (users: string[]) => Step }
+  | { kind: "bot"; cancel: Step; review: (id: string) => Step }
 
 export interface Page {
   text: string
   rows: readonly (readonly Button[])[]
+  widget?: Widget
   code?: Secret
   miniApp?: { text: string; url: string }
   tool?: ControllerTool
@@ -67,10 +80,10 @@ export const pickChat = (cancel: Step, add: (chatId: string) => Step): Step => E
   picker: { kind: "chat", cancel, add },
 })
 
-export const createBot = (cancel: Step): Step => Effect.succeed({
-  text: "Use Telegram to create a new bot managed by this controller. Review its identity before registration.",
+export const createBot = (cancel: Step, review: (id: string) => Step): Step => Effect.succeed({
+  text: "Tap Create bot below. Choose a name and username in Telegram. You have 5 minutes. If you cancel after creation, the bot stays in Telegram.",
   rows: [],
-  picker: { kind: "bot", cancel },
+  picker: { kind: "bot", cancel, review },
 })
 
 export const validLabel = Schema.is(CredentialLabel)

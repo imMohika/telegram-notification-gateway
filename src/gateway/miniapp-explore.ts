@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs"
+import explorePage from "./explore.html" with { type: "text" }
 import { Effect, Schema } from "effect"
 import { examples, simulate } from "../controller/simulator.ts"
 import { GatewayError, Method, Registry, type HistoryQuery } from "../services/contracts.ts"
 import { Reader } from "../services/members.ts"
 
-export const explorePage = readFileSync(new URL("./explore.html", import.meta.url), "utf8")
+export { explorePage }
 const forbidden = () => new GatewayError({ kind: "Forbidden" })
 const bad = () => new GatewayError({ kind: "BadRequest" })
 const ok = (result: unknown) => Response.json({ ok: true, result })
@@ -14,7 +14,7 @@ type Scope = Omit<HistoryQuery, "limit" | "offset">
 const filter = Schema.decodeUnknownEffect(Schema.Struct({
   botId: Schema.optionalKey(Schema.NonEmptyString),
   credentialId: Schema.optionalKey(Schema.NonEmptyString),
-  outcome: Schema.optionalKey(Schema.Literals(["all", "attention", "failures", "denied", "unknown"])),
+  outcome: Schema.optionalKey(Schema.Literals(["all", "attention", "failures", "denied", "unknown", "accepted", "queued", "replayed", "failed", "rejected"])),
   offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 }), { onExcessProperty: "error" })
 

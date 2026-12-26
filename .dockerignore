@@ -4,5 +4,8 @@
 !bun.lock
 !tsconfig.json
 !src/**/*.ts
+!src/gateway/*.html
+!src/gateway/miniapp-bridge.js
+!src/controller/widget.html
 src/cli/**
 src/pilot/**

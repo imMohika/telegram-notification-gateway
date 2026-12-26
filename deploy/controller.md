@@ -12,6 +12,16 @@ Open a private chat with the dedicated controller. Send `/start` to see your rol
 
 **‹ Back** inside a draft preserves your edits. **Cancel**, `/cancel`, a new `/start`, timeout or restart loses unsaved edits. Existing Telegram bots and completed gateway actions remain in place. Codes can still work until their deadlines. Check pending submissions and issued credentials before requesting a fresh code. Use **Continue setup** on the saved bot to resume, or **Deny** a pending submission. Retire a saved bot only after checking affected consumers and disconnecting callbacks.
 
+## Keyboard and widget views
+
+Use **Widget view** on a supported screen or send `/widget` to open Home. The [Telegram widget](https://core.telegram.org/bots/widgets) updates in the same message. Tap **Refresh** to fetch current figures. Tap **Keyboard view** for full details or to continue editing the same draft. If Telegram rejects a widget or an update, the controller restores the keyboard.
+
+Widgets let you browse and prepare changes. Continue in the latest chat message for text entry, Telegram pickers, setup codes and confirmations. Use the keyboard to change report subscriptions. You can complete every workflow without opening a Mini App.
+
+Open **Usage chart** from Home, a bot or a credential. Today shows accepted sends by hour. The 7-day and 30-day charts include today. All times use UTC. Scoped operators cannot open reports or charts.
+
+Use **Pick people** to choose up to ten callback users. Review their IDs before confirming. Rate limits and expiry support quick choices and manual entry.
+
 ## Private Mini App
 
 Only the owner who requested the exchange can use its Mini App button. Opening the form leaves the exchange available. The first redemption through the Mini App, curl or CLI consumes the same five-minute exchange. For another recipient, share only the one-time code privately and let them redeem it.
@@ -54,10 +64,10 @@ Open an editable member to reassign, suspend, restore or remove them. Confirmed 
 
 For existing bots, use [Add bot and the one-time exchange](../README.md#register-a-bot). For a new Telegram-managed bot, an owner can use the [native creation flow](https://core.telegram.org/bots/api#keyboardbuttonrequestmanagedbot).
 
-1. Enable bot management for the controller in @BotFather. Restart the service to refresh the controller's capabilities.
+1. Enable bot management for the controller in @BotFather. Tap **Check again** to refresh the controller’s capabilities.
 2. Open **Managed bots**. Choose **Create with Telegram**. Press **Create bot** on the private reply keyboard.
 3. Complete Telegram's creation flow. Check the new bot ID. Confirm that the controller should retrieve the token through [getManagedBotToken](https://core.telegram.org/bots/api#getmanagedbottoken).
-4. Find the pending entry in **Managed bots**. Check the verified username and numeric ID. Choose **Approve** and confirm. The gateway starts with an empty destination allowlist.
+4. Review the pending entry that opens after verification. Check the verified username and numeric ID. Choose **Approve** and confirm. The gateway starts with an empty destination allowlist.
 
 Telegram sends a [creation message](https://core.telegram.org/bots/api#managedbotcreated) without a request ID. The controller accepts that message only after a matching private owner prompt. It checks message order, requires a fresh confirmation and compares the selected identity with the fetched token and Telegram's `getMe` response. It keeps the token out of chat. Unsolicited bot updates never register a bot. A cancelled or expired registration leaves the bot in Telegram. The gateway does not automatically import later token changes. Use **Replace token** for an existing registration.
 

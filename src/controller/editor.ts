@@ -1,5 +1,5 @@
 import { Clock, Effect } from "effect"
-import { methods, Registry, type AdminCommand, type BotRecord, type CredentialKind, type Policy, type Target } from "../services/contracts.ts"
+import { defaultMethods, methods, Registry, type AdminCommand, type BotRecord, type CredentialKind, type Policy, type Target } from "../services/contracts.ts"
 import {
   back, button, describe, effectivePolicy, pageSize, pagination, pickChat, prompt,
   target, timestamp, validChats, validDays, validNumber, validRate, type Button, type Render, type Step,
@@ -40,17 +40,29 @@ function changeChats(editor: Editor, draft: Draft): Step {
   )
 }
 
+function choices(title: string, text: string, cancel: Step, options: [string, string][], input: (value: string) => Step): Step {
+  const rows = [
+    options.map(([label, value]) => button(label, input(value))),
+    [button("Custom", prompt(text, cancel, input)), back(cancel)],
+  ]
+  return Effect.succeed({ text: title + "\n\n" + text, input, rows, widget: { title, detail: text, rows } })
+}
+
 function changeLimit(editor: Editor, draft: Draft): Step {
-  return prompt("Send the per-minute limit in units, from 1 to 100000. Each album item uses one unit.",
+  return choices("Rate limit · " + draft.policy.limit + " units/min",
+    "Choose a limit or enter 1–100000 units per minute. Each album item uses one unit.",
     edit(editor, draft),
+    [["10", "10"], ["30", "30"], ["60", "60"], ["120", "120"]],
     (value) => validNumber(value) && validRate(Number(value))
       ? edit(editor, { ...draft, policy: { ...draft.policy, limit: Number(value) } })
       : changeLimit(editor, draft))
 }
 
 function changeExpiry(editor: Editor, draft: Grant): Step {
-  return prompt("Send the number of days until expiry (1 to 3650), or never to remove expiry.",
+  return choices("Expiry · " + timestamp(draft.expiresAt),
+    "Choose a duration or enter 1–3650 days. Choose Never to remove the expiry date.",
     edit(editor, draft),
+    [["7 days", "7"], ["30 days", "30"], ["90 days", "90"], ["Never", "never"]],
     (value) => Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       if (value === "never") return yield* edit(editor, { ...draft, expiresAt: null })
@@ -74,6 +86,7 @@ function methodPicker(editor: Editor, draft: Draft): Step {
     rows.push([back(edit(editor, draft))])
     return {
       text: "Allowed methods\n\nClients may need getMe to start. Edits require ownership and a numeric chat ID. Enable callback delivery separately.",
+      widget: { title: "Allowed methods", detail: "Draft · Tap to toggle", rows },
       rows,
     }
   })
@@ -100,6 +113,11 @@ export const bindings = Effect.fn("controller.bindings")(function* (editor: Edit
   }
   rows.push([button("Cancel", editor.cancel)])
   return {
+    widget: {
+      title: relay ? "Select relay bots" : "Select a managed bot",
+      detail: eligible.length ? "Selected · " + draft.bots.length : "No eligible bots.",
+      rows,
+    },
     text: eligible.length === 0 ? "No eligible bots. Activate a bot with the required authentication first."
       : relay ? `Select up to 50 active, keyed relay bots. Selected · ${draft.bots.length}`
       : "Choose one active managed bot for this virtual token.",
@@ -197,6 +215,8 @@ export function edit(editor: Editor, draft: Draft): Step {
       "Cancel discards this draft. Saved steps stay in effect.",
     ]
     const rows: Button[][] = [
+      [button("Text only", change({ methods: ["getMe", "sendMessage"] })), button("Text + media", change({ methods: defaultMethods })),
+        button("Interactive", change({ methods }))],
       [button("Presets", presets(draft.policy, (policy) => edit(editor, { ...draft, policy })))],
       [button("Methods", methodPicker(editor, draft)), button("Chat IDs", changeChats(editor, draft))],
       [button("Any chat", change({ destinations: "any", chats: [] })), button("Rate limit", changeLimit(editor, draft))],
@@ -221,6 +241,22 @@ export function edit(editor: Editor, draft: Draft): Step {
       rows.push([button("Review changes", review(editor, draft))])
     }
     rows.push([button("Cancel", editor.cancel)])
-    return { text: lines.join("\n\n"), rows }
+    const { policy } = draft
+    return {
+      text: lines.join("\n\n"), rows,
+      widget: {
+        title: editor.name + " · Draft",
+        detail: [
+          "Review changes before saving.",
+          draft.op !== "botPolicy" && "Expires · " + timestamp(draft.expiresAt),
+        ].filter(Boolean).join("\n"),
+        metrics: [
+          ["Methods", policy.methods.length],
+          ["Chats", policy.destinations === "allowlist" ? policy.chats.length : policy.destinations],
+          ["Units/min", policy.limit],
+        ],
+        rows,
+      },
+    }
   })
 }
