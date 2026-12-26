@@ -1,0 +1,14 @@
+# Merge into the existing deploy job. Install bash, curl and jq in its image.
+# Supply TELEGRAM_API_ROOT, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID and an optional
+# TELEGRAM_RELAY_KEY through protected GitLab CI variables.
+deploy:
+  after_script:
+    - |
+      case "$CI_JOB_STATUS" in
+        success) export DEPLOY_STATUS=success ;;
+        failed) export DEPLOY_STATUS=failure ;;
+        *) exit 0 ;;
+      esac
+      export TNG_EVENT_ID="gl-${CI_PROJECT_ID}-${CI_JOB_ID}"
+      export DEPLOY_LABEL="${CI_PROJECT_PATH}@${CI_COMMIT_REF_NAME}"
+      bash skills/telegram-notification-gateway/examples/curl.sh

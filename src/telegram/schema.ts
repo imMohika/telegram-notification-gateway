@@ -163,7 +163,7 @@ const templateMessage = Schema.Struct({
   variables: optional(Variables),
 })
 
-const schemas = {
+export const schemas = {
   getMe: Schema.Struct({}).check(Schema.makeFilter((fields) => Object.keys(fields).length === 0)),
   getUpdates: poll,
   answerCallbackQuery: answer,

@@ -1,0 +1,22 @@
+# Merge this job into an existing trusted deployment workflow. The deploy job
+# must report the actual outcome. Adjust its name and the checked-in script path.
+jobs:
+  notify:
+    needs: deploy
+    if: ${{ always() && (needs.deploy.result == 'success' || needs.deploy.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash skills/telegram-notification-gateway/examples/curl.sh
+        env:
+          TELEGRAM_API_ROOT: ${{ secrets.TELEGRAM_API_ROOT }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_RELAY_KEY: ${{ secrets.TELEGRAM_RELAY_KEY }}
+          TNG_EVENT_ID: gh-${{ github.repository_id }}-${{ github.run_id }}
+          DEPLOY_STATUS: ${{ needs.deploy.result }}
+          DEPLOY_LABEL: ${{ github.repository }}@${{ github.ref_name }}

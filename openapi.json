@@ -1,0 +1,4327 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Telegram Notification Gateway",
+    "version": "1.5.0",
+    "description": "Always use HTTPS. Every bot path contains an approved real relay token or a virtual managed token. Required relay keys use either a bearer header or the path prefix. All other modes reject keys. Never record URLs or payloads. Health and metrics are internal only. Local failures follow the Telegram envelope. See SPEC.md for semantic policy checks and callback provenance."
+  },
+  "paths": {
+    "/bot{token}/getMe": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        }
+      ],
+      "get": {
+        "summary": "Verify identity without sending a notification.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_getMe"
+      },
+      "post": {
+        "summary": "Verify identity without sending a notification.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_getMe",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/getMe"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/getMe"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/getMe"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/getMe": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        }
+      ],
+      "get": {
+        "summary": "Verify identity without sending a notification.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_getMe"
+      },
+      "post": {
+        "summary": "Verify identity without sending a notification.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_getMe",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/getMe"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/getMe"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/getMe"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/sendMessage": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendMessage"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send plain or formatted text, or invoke a named template with variables.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Receipt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_sendMessage"
+      },
+      "post": {
+        "summary": "Send plain or formatted text, or invoke a named template with variables.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Receipt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Pending delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_sendMessage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/prefer"
+          },
+          {
+            "$ref": "#/components/parameters/deliverAt"
+          }
+        ],
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMessage"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMessage"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMessage"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/sendMessage": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendMessage"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send plain or formatted text, or invoke a named template with variables.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_sendMessage"
+      },
+      "post": {
+        "summary": "Send plain or formatted text, or invoke a named template with variables.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_sendMessage",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMessage"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMessage"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMessage"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/sendPhoto": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendPhoto"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send one photo using a file ID, HTTPS URL or upload.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_sendPhoto"
+      },
+      "post": {
+        "summary": "Send one photo using a file ID, HTTPS URL or upload.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_sendPhoto",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendPhoto"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendPhoto"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Include text fields as in the JSON schema and binary parts under matching names."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/sendPhoto": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendPhoto"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send one photo using a file ID, HTTPS URL or upload.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_sendPhoto"
+      },
+      "post": {
+        "summary": "Send one photo using a file ID, HTTPS URL or upload.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_sendPhoto",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendPhoto"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendPhoto"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Include text fields as in the JSON schema and binary parts under matching names."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/sendDocument": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendDocument"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send one document using a file ID, HTTPS URL or upload.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_sendDocument"
+      },
+      "post": {
+        "summary": "Send one document using a file ID, HTTPS URL or upload.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_sendDocument",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendDocument"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendDocument"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Include text fields as in the JSON schema and binary parts under matching names."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/sendDocument": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendDocument"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send one document using a file ID, HTTPS URL or upload.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_sendDocument"
+      },
+      "post": {
+        "summary": "Send one document using a file ID, HTTPS URL or upload.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_sendDocument",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendDocument"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendDocument"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Include text fields as in the JSON schema and binary parts under matching names."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/sendMediaGroup": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendMediaGroup"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send 2–10 items. Group photos with videos, or use one audio or document type. Each item consumes quota.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_sendMediaGroup"
+      },
+      "post": {
+        "summary": "Send 2–10 items. Group photos with videos, or use one audio or document type. Each item consumes quota.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_sendMediaGroup",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMediaGroup"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMediaGroup"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Include text fields as in the JSON schema and binary parts under matching names."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/sendMediaGroup": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/sendMediaGroup"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Send 2–10 items. Group photos with videos, or use one audio or document type. Each item consumes quota.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_sendMediaGroup"
+      },
+      "post": {
+        "summary": "Send 2–10 items. Group photos with videos, or use one audio or document type. Each item consumes quota.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_sendMediaGroup",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMediaGroup"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/sendMediaGroup"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Include text fields as in the JSON schema and binary parts under matching names."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/editMessageText": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/editMessageText"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Edit an owned text message from the last 30 days. Requires a numeric chat ID.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_editMessageText"
+      },
+      "post": {
+        "summary": "Edit an owned text message from the last 30 days. Requires a numeric chat ID.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_editMessageText",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageText"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageText"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageText"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/editMessageText": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/editMessageText"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Edit an owned text message from the last 30 days. Requires a numeric chat ID.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_editMessageText"
+      },
+      "post": {
+        "summary": "Edit an owned text message from the last 30 days. Requires a numeric chat ID.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_editMessageText",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageText"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageText"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageText"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/editMessageReplyMarkup": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/editMessageReplyMarkup"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Replace or clear buttons on an owned message. Requires a numeric chat ID.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_editMessageReplyMarkup"
+      },
+      "post": {
+        "summary": "Replace or clear buttons on an owned message. Requires a numeric chat ID.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_editMessageReplyMarkup",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageReplyMarkup"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageReplyMarkup"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageReplyMarkup"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/editMessageReplyMarkup": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "$ref": "#/components/parameters/idempotency"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/editMessageReplyMarkup"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Replace or clear buttons on an owned message. Requires a numeric chat ID.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_editMessageReplyMarkup"
+      },
+      "post": {
+        "summary": "Replace or clear buttons on an owned message. Requires a numeric chat ID.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_editMessageReplyMarkup",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageReplyMarkup"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageReplyMarkup"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/editMessageReplyMarkup"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/getUpdates": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/getUpdates"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Read this caller's local callback inbox. A higher offset acknowledges prior updates.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_getUpdates"
+      },
+      "post": {
+        "summary": "Read this caller's local callback inbox. A higher offset acknowledges prior updates.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_getUpdates",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/getUpdates"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/getUpdates"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/getUpdates"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/getUpdates": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/getUpdates"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Read this caller's local callback inbox. A higher offset acknowledges prior updates.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_getUpdates"
+      },
+      "post": {
+        "summary": "Read this caller's local callback inbox. A higher offset acknowledges prior updates.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_getUpdates",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/getUpdates"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/getUpdates"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/getUpdates"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot{token}/answerCallbackQuery": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/answerCallbackQuery"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Answer an owned pending callback once before its deadline.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_answerCallbackQuery"
+      },
+      "post": {
+        "summary": "Answer an owned pending callback once before its deadline.",
+        "security": [
+          {},
+          {
+            "relayBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_answerCallbackQuery",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/answerCallbackQuery"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/answerCallbackQuery"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/answerCallbackQuery"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{relayKey}/bot{token}/answerCallbackQuery": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/token"
+        },
+        {
+          "$ref": "#/components/parameters/relayKey"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "style": "form",
+          "explode": true,
+          "schema": {
+            "$ref": "#/components/schemas/answerCallbackQuery"
+          },
+          "description": "Use individual query parameters. JSON-encode structured field values. Do not repeat fields across sources."
+        }
+      ],
+      "get": {
+        "summary": "Answer an owned pending callback once before its deadline.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_keyed_answerCallbackQuery"
+      },
+      "post": {
+        "summary": "Answer an owned pending callback once before its deadline.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Telegram envelope or completed receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_keyed_answerCallbackQuery",
+        "requestBody": {
+          "description": "Normalized fields. Structured form fields use JSON strings. Multipart uploads use a media slot or unique attach:// references.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/answerCallbackQuery"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/answerCallbackQuery"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/answerCallbackQuery"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/exchange/bots": {
+      "post": {
+        "summary": "Submit a token for owner approval",
+        "operationId": "exchange_bots",
+        "security": [
+          {
+            "exchangeCode": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Submit a token for owner approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "pending"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/exchange/credentials": {
+      "post": {
+        "summary": "Claim a credential once",
+        "operationId": "exchange_credentials",
+        "security": [
+          {
+            "exchangeCode": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Claim a credential once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "token": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "token"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/exchange/webhooks": {
+      "post": {
+        "summary": "Exchange a public HTTPS receiver URL for its signing key",
+        "operationId": "exchange_webhooks",
+        "security": [
+          {
+            "exchangeCode": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "format": "uri"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Exchange a public HTTPS receiver URL for its signing key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "signing_key": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "signing_key"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/exchange/intake": {
+      "post": {
+        "summary": "Enable or disable Telegram callback intake for the approved relay",
+        "operationId": "exchange_intake",
+        "security": [
+          {
+            "exchangeCode": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enable or disable Telegram callback intake for the approved relay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "enabled"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/exchange/diagnostics": {
+      "post": {
+        "summary": "Perform the reviewed temporary relay check",
+        "operationId": "exchange_diagnostics",
+        "security": [
+          {
+            "exchangeCode": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Perform the reviewed temporary relay check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/telegram/{opaqueId}": {
+      "post": {
+        "operationId": "telegramIntake",
+        "summary": "Telegram webhook for an enabled bot. Only authorized callback queries produce events.",
+        "security": [
+          {
+            "telegramSecret": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "opaqueId",
+            "in": "path",
+            "required": true,
+            "description": "Per-bot secret path segment",
+            "schema": {
+              "type": "string",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "update_id"
+                ],
+                "properties": {
+                  "update_id": {
+                    "type": "integer"
+                  },
+                  "callback_query": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Empty or inline answerCallbackQuery response"
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/live": {
+      "get": {
+        "operationId": "health_live",
+        "summary": "Private process probe",
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "health_ready",
+        "summary": "Private process probe",
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "metrics",
+        "summary": "Private Prometheus metrics when enabled",
+        "security": [
+          {
+            "metricsToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded telemetry",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "relayBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Only for a required relay key without the path prefix"
+      },
+      "exchangeCode": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Owner-issued single-use code for this operation"
+      },
+      "telegramSecret": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Telegram-Bot-Api-Secret-Token"
+      },
+      "metricsToken": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "parameters": {
+      "token": {
+        "name": "token",
+        "in": "path",
+        "required": true,
+        "description": "Approved relay or virtual token, keep the colon literal",
+        "schema": {
+          "type": "string",
+          "writeOnly": true,
+          "pattern": "^[1-9][0-9]{0,15}:[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "relayKey": {
+        "name": "relayKey",
+        "in": "path",
+        "required": true,
+        "description": "Required relay key. Omit the Authorization header.",
+        "schema": {
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "idempotency": {
+        "in": "header",
+        "name": "Idempotency-Key",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._~:-]{1,128}$"
+        }
+      },
+      "prefer": {
+        "in": "header",
+        "name": "Prefer",
+        "schema": {
+          "enum": [
+            "respond-async",
+            "status-only",
+            "cancel"
+          ]
+        },
+        "description": "Requires a managed virtual token, JSON POST and Idempotency-Key. Use identical input for inspection or cancellation."
+      },
+      "deliverAt": {
+        "in": "header",
+        "name": "X-Deliver-At",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": "Optional asynchronous delivery instant in UTC Unix seconds, up to 30 days ahead."
+      }
+    },
+    "schemas": {
+      "getMe": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "sendMessage": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "chat_id": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "message_thread_id": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "disable_notification": {
+                "type": "boolean"
+              },
+              "protect_content": {
+                "type": "boolean"
+              },
+              "reply_parameters": {
+                "type": "object",
+                "properties": {
+                  "message_id": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "allow_sending_without_reply": {
+                    "type": "boolean"
+                  },
+                  "quote": {
+                    "type": "string"
+                  },
+                  "quote_parse_mode": {
+                    "type": "string"
+                  },
+                  "quote_entities": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "length": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "language": {
+                          "type": "string"
+                        },
+                        "custom_emoji_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "user": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            },
+                            "is_bot": {
+                              "type": "boolean"
+                            },
+                            "first_name": {
+                              "type": "string"
+                            },
+                            "last_name": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "language_code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "is_bot",
+                            "first_name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "offset",
+                        "length"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "quote_position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "message_id"
+                ],
+                "additionalProperties": false
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "parse_mode": {
+                "type": "string"
+              },
+              "entities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "length": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "language": {
+                      "type": "string"
+                    },
+                    "custom_emoji_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "is_bot": {
+                          "type": "boolean"
+                        },
+                        "first_name": {
+                          "type": "string"
+                        },
+                        "last_name": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string"
+                        },
+                        "language_code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "is_bot",
+                        "first_name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "offset",
+                    "length"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "link_preview_options": {
+                "type": "object",
+                "properties": {
+                  "is_disabled": {
+                    "type": "boolean"
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "prefer_small_media": {
+                    "type": "boolean"
+                  },
+                  "prefer_large_media": {
+                    "type": "boolean"
+                  },
+                  "show_above_text": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "disable_web_page_preview": {
+                "type": "boolean"
+              },
+              "reply_markup": {
+                "type": "object",
+                "properties": {
+                  "inline_keyboard": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "callback_data": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "callback_data"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1,
+                      "maxItems": 8
+                    },
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "inline_keyboard"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "chat_id",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "chat_id": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "message_thread_id": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "disable_notification": {
+                "type": "boolean"
+              },
+              "protect_content": {
+                "type": "boolean"
+              },
+              "reply_markup": {
+                "type": "object",
+                "properties": {
+                  "inline_keyboard": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "callback_data": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "callback_data"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1,
+                      "maxItems": 8
+                    },
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "inline_keyboard"
+                ],
+                "additionalProperties": false
+              },
+              "template": {
+                "type": "string"
+              },
+              "variables": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 256
+                }
+              }
+            },
+            "required": [
+              "chat_id",
+              "template"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "sendPhoto": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "message_thread_id": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "disable_notification": {
+            "type": "boolean"
+          },
+          "protect_content": {
+            "type": "boolean"
+          },
+          "reply_parameters": {
+            "type": "object",
+            "properties": {
+              "message_id": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "allow_sending_without_reply": {
+                "type": "boolean"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "quote_parse_mode": {
+                "type": "string"
+              },
+              "quote_entities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "length": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "language": {
+                      "type": "string"
+                    },
+                    "custom_emoji_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "is_bot": {
+                          "type": "boolean"
+                        },
+                        "first_name": {
+                          "type": "string"
+                        },
+                        "last_name": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string"
+                        },
+                        "language_code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "is_bot",
+                        "first_name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "offset",
+                    "length"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "quote_position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "message_id"
+            ],
+            "additionalProperties": false
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "parse_mode": {
+            "type": "string"
+          },
+          "caption_entities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "length": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "language": {
+                  "type": "string"
+                },
+                "custom_emoji_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "is_bot": {
+                      "type": "boolean"
+                    },
+                    "first_name": {
+                      "type": "string"
+                    },
+                    "last_name": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "language_code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "is_bot",
+                    "first_name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "type",
+                "offset",
+                "length"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "show_caption_above_media": {
+            "type": "boolean"
+          },
+          "has_spoiler": {
+            "type": "boolean"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "reply_markup": {
+            "type": "object",
+            "properties": {
+              "inline_keyboard": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "callback_data": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "callback_data"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "maxItems": 100
+              }
+            },
+            "required": [
+              "inline_keyboard"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "chat_id",
+          "photo"
+        ],
+        "additionalProperties": false
+      },
+      "sendDocument": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "message_thread_id": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "disable_notification": {
+            "type": "boolean"
+          },
+          "protect_content": {
+            "type": "boolean"
+          },
+          "reply_parameters": {
+            "type": "object",
+            "properties": {
+              "message_id": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "allow_sending_without_reply": {
+                "type": "boolean"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "quote_parse_mode": {
+                "type": "string"
+              },
+              "quote_entities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "length": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "language": {
+                      "type": "string"
+                    },
+                    "custom_emoji_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "is_bot": {
+                          "type": "boolean"
+                        },
+                        "first_name": {
+                          "type": "string"
+                        },
+                        "last_name": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string"
+                        },
+                        "language_code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "is_bot",
+                        "first_name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "offset",
+                    "length"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "quote_position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "message_id"
+            ],
+            "additionalProperties": false
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "parse_mode": {
+            "type": "string"
+          },
+          "caption_entities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "length": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "language": {
+                  "type": "string"
+                },
+                "custom_emoji_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "is_bot": {
+                      "type": "boolean"
+                    },
+                    "first_name": {
+                      "type": "string"
+                    },
+                    "last_name": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "language_code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "is_bot",
+                    "first_name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "type",
+                "offset",
+                "length"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "thumbnail": {
+            "type": "string"
+          },
+          "disable_content_type_detection": {
+            "type": "boolean"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "reply_markup": {
+            "type": "object",
+            "properties": {
+              "inline_keyboard": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "callback_data": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "callback_data"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "maxItems": 100
+              }
+            },
+            "required": [
+              "inline_keyboard"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "chat_id",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "sendMediaGroup": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "message_thread_id": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "disable_notification": {
+            "type": "boolean"
+          },
+          "protect_content": {
+            "type": "boolean"
+          },
+          "reply_parameters": {
+            "type": "object",
+            "properties": {
+              "message_id": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "allow_sending_without_reply": {
+                "type": "boolean"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "quote_parse_mode": {
+                "type": "string"
+              },
+              "quote_entities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "length": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "language": {
+                      "type": "string"
+                    },
+                    "custom_emoji_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "is_bot": {
+                          "type": "boolean"
+                        },
+                        "first_name": {
+                          "type": "string"
+                        },
+                        "last_name": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string"
+                        },
+                        "language_code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "is_bot",
+                        "first_name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "offset",
+                    "length"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "quote_position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "message_id"
+            ],
+            "additionalProperties": false
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "photo"
+                      ]
+                    },
+                    "media": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "caption": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "parse_mode": {
+                      "type": "string"
+                    },
+                    "caption_entities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "offset": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "length": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "language": {
+                            "type": "string"
+                          },
+                          "custom_emoji_id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "user": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "maximum": 9007199254740991,
+                                "exclusiveMinimum": 0
+                              },
+                              "is_bot": {
+                                "type": "boolean"
+                              },
+                              "first_name": {
+                                "type": "string"
+                              },
+                              "last_name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "language_code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "is_bot",
+                              "first_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "offset",
+                          "length"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "show_caption_above_media": {
+                      "type": "boolean"
+                    },
+                    "has_spoiler": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "media"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "document"
+                      ]
+                    },
+                    "media": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "caption": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "parse_mode": {
+                      "type": "string"
+                    },
+                    "caption_entities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "offset": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "length": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "language": {
+                            "type": "string"
+                          },
+                          "custom_emoji_id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "user": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "maximum": 9007199254740991,
+                                "exclusiveMinimum": 0
+                              },
+                              "is_bot": {
+                                "type": "boolean"
+                              },
+                              "first_name": {
+                                "type": "string"
+                              },
+                              "last_name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "language_code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "is_bot",
+                              "first_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "offset",
+                          "length"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "thumbnail": {
+                      "type": "string"
+                    },
+                    "disable_content_type_detection": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "media"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "video"
+                      ]
+                    },
+                    "media": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "caption": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "parse_mode": {
+                      "type": "string"
+                    },
+                    "caption_entities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "offset": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "length": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "language": {
+                            "type": "string"
+                          },
+                          "custom_emoji_id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "user": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "maximum": 9007199254740991,
+                                "exclusiveMinimum": 0
+                              },
+                              "is_bot": {
+                                "type": "boolean"
+                              },
+                              "first_name": {
+                                "type": "string"
+                              },
+                              "last_name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "language_code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "is_bot",
+                              "first_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "offset",
+                          "length"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "show_caption_above_media": {
+                      "type": "boolean"
+                    },
+                    "has_spoiler": {
+                      "type": "boolean"
+                    },
+                    "thumbnail": {
+                      "type": "string"
+                    },
+                    "width": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "duration": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "supports_streaming": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "media"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "audio"
+                      ]
+                    },
+                    "media": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "caption": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "parse_mode": {
+                      "type": "string"
+                    },
+                    "caption_entities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "offset": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "length": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "language": {
+                            "type": "string"
+                          },
+                          "custom_emoji_id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "user": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "maximum": 9007199254740991,
+                                "exclusiveMinimum": 0
+                              },
+                              "is_bot": {
+                                "type": "boolean"
+                              },
+                              "first_name": {
+                                "type": "string"
+                              },
+                              "last_name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "language_code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "is_bot",
+                              "first_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "offset",
+                          "length"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "thumbnail": {
+                      "type": "string"
+                    },
+                    "duration": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "performer": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "media"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "minItems": 2,
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "chat_id",
+          "media"
+        ],
+        "additionalProperties": false
+      },
+      "editMessageText": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "message_id": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "parse_mode": {
+            "type": "string"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "length": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "language": {
+                  "type": "string"
+                },
+                "custom_emoji_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "user": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "is_bot": {
+                      "type": "boolean"
+                    },
+                    "first_name": {
+                      "type": "string"
+                    },
+                    "last_name": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "language_code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "is_bot",
+                    "first_name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "type",
+                "offset",
+                "length"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "link_preview_options": {
+            "type": "object",
+            "properties": {
+              "is_disabled": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "prefer_small_media": {
+                "type": "boolean"
+              },
+              "prefer_large_media": {
+                "type": "boolean"
+              },
+              "show_above_text": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "disable_web_page_preview": {
+            "type": "boolean"
+          },
+          "reply_markup": {
+            "type": "object",
+            "properties": {
+              "inline_keyboard": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "callback_data": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "callback_data"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "maxItems": 100
+              }
+            },
+            "required": [
+              "inline_keyboard"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "chat_id",
+          "message_id",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "editMessageReplyMarkup": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "message_id": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "reply_markup": {
+            "type": "object",
+            "properties": {
+              "inline_keyboard": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "callback_data": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "callback_data"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "maxItems": 100
+              }
+            },
+            "required": [
+              "inline_keyboard"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "chat_id",
+          "message_id"
+        ],
+        "additionalProperties": false
+      },
+      "getUpdates": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100,
+            "exclusiveMinimum": 0
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50
+          },
+          "allowed_updates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "callback_query"
+              ]
+            },
+            "maxItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "answerCallbackQuery": {
+        "type": "object",
+        "properties": {
+          "callback_query_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "show_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "callback_query_id"
+        ],
+        "additionalProperties": false
+      },
+      "Success": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "result": {}
+        },
+        "required": [
+          "ok",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "Failure": {
+        "type": "object",
+        "required": [
+          "ok",
+          "error_code",
+          "description"
+        ],
+        "properties": {
+          "ok": {
+            "const": false
+          },
+          "error_code": {
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object"
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "result": {
+            "type": "object",
+            "required": [
+              "delivery_id",
+              "state",
+              "attempts",
+              "status"
+            ],
+            "properties": {
+              "delivery_id": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "queued",
+                  "sending",
+                  "failed",
+                  "cancelled",
+                  "unknown",
+                  "rejected",
+                  "delivered"
+                ]
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "status": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "next_at": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
