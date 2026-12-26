@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { JsonSchema, Schema } from "effect"
 import { methods, type Method } from "../src/services/contracts.ts"
 import { schemas } from "../src/telegram/schema.ts"
 
@@ -16,15 +16,21 @@ const problem = reply("Local or Telegram error. Check X-Request-Id before retryi
 const envelope = (result: object) => object({ ok: { const: true }, result })
 const path = (name: string, schema: object, description: string) => ({ name, in: "path", required: true, description, schema })
 const param = (name: string) => ({ $ref: "#/components/parameters/" + name })
+const sharedSchemas: Record<string, unknown> = {}
 const requestSchemas = Object.fromEntries(methods.map((method) => {
   const { schema, definitions } = Schema.toJsonSchemaDocument(schemas[method], { onExcessProperty: "error" })
-  if (Object.keys(definitions).length) throw new Error("Export new shared definitions before generating")
+  if (Object.keys(definitions).length) {
+    const doc = JsonSchema.toMultiDocumentOpenApi3_1({ dialect: "draft-2020-12", schemas: [schema], definitions })
+    Object.assign(sharedSchemas, doc.definitions)
+    return [method, doc.schemas[0]]
+  }
   return [method, method === "getMe" ? object({}) : schema]
 }))
 
 const descriptions: Record<Method, string> = {
   getMe: "Verify identity without sending a notification.",
   sendMessage: "Send plain or formatted text, or invoke a named template with variables.",
+  sendRichMessage: "Send HTML, Markdown or explicit rich blocks as one notification. Use blocks for media-restricted grants.",
   sendPhoto: "Send one photo using a file ID, HTTPS URL or upload.",
   sendDocument: "Send one document using a file ID, HTTPS URL or upload.",
   sendMediaGroup: "Send 2–10 items. Group photos with videos, or use one audio or document type. Each item consumes quota.",
@@ -37,7 +43,7 @@ const routes: Record<string, unknown> = {}
 for (const method of methods) {
   const schema = ref(method)
   const write = method.startsWith("send") || method.startsWith("edit")
-  const media = ["sendPhoto", "sendDocument", "sendMediaGroup"].includes(method)
+  const media = ["sendPhoto", "sendDocument", "sendMediaGroup", "sendRichMessage"].includes(method)
   for (const prefix of [false, true]) {
     const name = (prefix ? "keyed_" : "") + method
     const async = method === "sendMessage" && !prefix
@@ -138,7 +144,7 @@ export const openapi = {
         description: "Optional asynchronous delivery instant in UTC Unix seconds, up to 30 days ahead." },
     },
     schemas: {
-      ...requestSchemas, Success: envelope({}),
+      ...sharedSchemas, ...requestSchemas, Success: envelope({}),
       Failure: { type: "object", required: ["ok", "error_code", "description"], properties: {
         ok: { const: false }, error_code: { type: "integer" }, description: text, parameters: { type: "object" },
       } },

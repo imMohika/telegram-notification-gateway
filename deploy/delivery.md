@@ -87,7 +87,7 @@ try {
     if (db.query("PRAGMA integrity_check").get().integrity_check !== "ok") throw Error("Invalid snapshot")
     const { version } = db.query("SELECT MAX(migration_id) AS version FROM effect_sql_migrations").get()
     const table = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deliveries'").get()
-    if (![2, 3, 4, 5, 6, 7, 8, 9].includes(version) || Boolean(table) !== (version >= 3)) {
+    if (![2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version) || Boolean(table) !== (version >= 3)) {
       throw Error("Unexpected delivery schema")
     }
     db.run("DELETE FROM exchanges")
@@ -126,7 +126,7 @@ BUN
 
 Do not start the restored deployment if the command fails. A zero count is normal for an empty queue or a snapshot from before the queue existed. Review all uncertain sends manually before issuing new keys. Reconcile [Telegram intake](./intake.md#remove-rotate-or-recover-a-webhook) and configure new callback destinations before sending buttons. A restore never extends the original deduplication window. The snapshot has no record of requests first seen after the backup. Disable client retries and reconcile those requests against their destinations before reopening access.
 
-The script discards pending candidates, outstanding exchanges and subscriptions. It suspends active SQLite members and disables all active bots and credentials for individual review. Verify current environment roles, including the recovery owner, before starting the private controller. Version 9 snapshots also retire overlapping old secrets and enter gateway lockdown. Reconcile post-snapshot revocations, permissions, credentials, networks, members and subscriptions with independent records before lifting lockdown and reopening the proxy.
+The script discards pending candidates, outstanding exchanges and subscriptions. It suspends active SQLite members and disables all active bots and credentials for individual review. Verify current environment roles, including the recovery owner, before starting the private controller. Version 9 and 10 snapshots also retire overlapping old secrets and enter gateway lockdown. Reconcile post-snapshot revocations, permissions, credentials, networks, members and subscriptions with independent records before lifting lockdown and reopening the proxy.
 
 ## Schedule and cancel
 

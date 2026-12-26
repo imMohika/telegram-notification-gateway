@@ -36,12 +36,12 @@ Home counts only visible records since 00:00 UTC. Count each accepted send once,
 
 ## Policy and simulation
 
-**Permissions** on Home directs the owner to the bot or credential that sets a restriction. An editor starts with the current policy. A new credential initially inherits destinations with 30 units per minute. **Bindings**, **Inherit chats**, **Any chat**, **Pick a chat**, **Chat IDs**, **Expiry**, **Methods** and **Rate limit** change only the draft. **Content rules** edits topics, attachments, upload cap, links, formatting and **Template access**. **Define templates** is bot-only. Empty lists deny all. Invalid input never changes saved access.
+**Permissions** on Home directs the owner to the bot or credential that sets a restriction. An editor starts with the current policy. A new credential initially inherits destinations with 30 units per minute. **Bindings**, **Inherit chats**, **Any chat**, **Pick a chat**, **Chat IDs**, **Expiry**, **Methods** and **Rate limit** change only the draft. **Content rules** edits topics, attachments, upload cap, formatting and **Template access**. **Define templates** is bot-only. Empty lists deny all. Invalid input never changes saved access.
 
 | **Presets** choice | Exact replacement methods and content rules |
 | --- | --- |
 | **Text notifications** | `getMe`, `sendMessage`. Preserve existing content restrictions. |
-| **Notifications + media** | Text methods plus `sendPhoto`, `sendDocument`, `sendMediaGroup`. Preserve content restrictions, including blocked media kinds. |
+| **Notifications + media** | Text methods plus `sendRichMessage`, `sendPhoto`, `sendDocument`, `sendMediaGroup`. Preserve content restrictions, including blocked media kinds. |
 | **Interactive messages** | Text methods plus `editMessageText`, `editMessageReplyMarkup`, `getUpdates`, `answerCallbackQuery`. Preserve content restrictions. Require separate callback intake and delivery. |
 | **Template-only messages** | Text methods with an explicit list of allowed template names. Preserve other content restrictions. Missing definitions permit no matching sends. |
 | **Custom permissions** | Keep the current draft unchanged and return to individual controls. |

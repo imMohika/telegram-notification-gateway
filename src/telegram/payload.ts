@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { GatewayError, methods, type Method, type Payload } from "../services/contracts.ts"
 import { invalid, mediaType, oversized, readJson, readText, strictJson, textLimit } from "./json.ts"
 import { decodeFields } from "./schema.ts"
+import { richMedia } from "./rich.ts"
 import { inspect } from "./inspection.ts"
 import { readMultipart, type Upload } from "./uploads.ts"
 
@@ -13,7 +14,7 @@ export function readMethod(name: string) {
 
 const jsonFields = new Set([
   "entities", "link_preview_options", "caption_entities", "media", "reply_parameters", "variables",
-  "reply_markup", "allowed_updates",
+  "reply_markup", "allowed_updates", "rich_message",
 ])
 const booleanFields = new Set([
   "disable_notification", "disable_web_page_preview", "protect_content", "disable_content_type_detection",
@@ -114,8 +115,8 @@ function validateAttachments(input: Decoded, files: ReadonlyMap<string, Upload>)
   if ("photo" in input && !take(input.photo)) return false
   if ("document" in input && !take(input.document)) return false
   if ("thumbnail" in input && input.thumbnail && !take(input.thumbnail)) return false
-  if ("media" in input) {
-    for (const item of input.media) {
+  if ("media" in input || "rich_message" in input) {
+    for (const item of "media" in input ? input.media : richMedia(input.rich_message)) {
       if (!take(item.media)) return false
       if ("thumbnail" in item && item.thumbnail && !take(item.thumbnail)) return false
     }

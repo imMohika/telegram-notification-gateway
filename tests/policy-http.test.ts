@@ -35,7 +35,6 @@ test("a controller draft configures templates and topic rules that take effect a
     yield* click("‹ Back")
     yield* click("Template access")
     yield* input("status")
-    yield* click("Block links")
     yield* click("Topics")
     yield* input(chat + ":7")
     yield* click("‹ Back")
@@ -51,7 +50,6 @@ test("a controller draft configures templates and topic rules that take effect a
     const valid = { template: "status", variables: { id: "test-7" }, message_thread_id: 7 }
     for (const input of [
       { text: "free", message_thread_id: 7 }, { ...valid, message_thread_id: 9 },
-      { ...valid, variables: { id: "https://hidden.invalid" } },
     ]) expect((yield* send(input)).status).toBe(403)
     for (const extra of [
       { text: "override" }, { parse_mode: "HTML" }, { entities: [] }, { unexpected: true },
@@ -135,7 +133,7 @@ test("the simulator checks live grants, ownership and topic restrictions without
     const current = yield* managed
     yield* fx.registry.admin(actor, {
       op: "credentialPolicy", target: target(current.cred), bots: [target(current.bot)], expiresAt: null,
-      policy: { ...current.cred.policy, methods, allowUrls: false },
+      policy: { ...current.cred.policy, methods },
     })
     const { cred } = yield* managed
     const choices = yield* screen(fx, simulator(cred.id, home()))
@@ -145,7 +143,7 @@ test("the simulator checks live grants, ownership and topic restrictions without
     const before = fx.upstream.calls
     expect((yield* probe(valid)).text).toContain("Allowed by the current policy")
     expect((yield* probe({ ...valid, message_thread_id: 8 })).text).toContain("outside the allowed topics")
-    expect((yield* probe({ ...valid, text: "https://test.invalid" })).text).toContain("blocks links")
+    expect((yield* probe({ ...valid, text: "https://test.invalid" })).text).toContain("Allowed by the current policy")
     expect((yield* probe({ ...valid, chat_id: -7 })).text).toContain("does not allow this destination")
     expect((yield* probe({ ...valid, extra: 1 })).text).toContain("Invalid request")
     const editPrompt = yield* choose(fx, choices, "editMessageText")

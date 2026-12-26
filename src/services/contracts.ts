@@ -3,7 +3,7 @@ import type { CallbackAnswer, InlineMarkup, PollRequest } from "../telegram/sche
 import { PolicyRules, type Inspection } from "./rules.ts"
 
 export const defaultMethods = [
-  "getMe", "sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup",
+  "getMe", "sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup", "sendRichMessage",
 ] as const
 export const methods = [
   ...defaultMethods, "editMessageText", "editMessageReplyMarkup", "getUpdates", "answerCallbackQuery",

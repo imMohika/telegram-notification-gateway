@@ -27,6 +27,9 @@ test("grammY can initialize, send, upload and receive errors with all credential
         const sent = await bot.api.sendMessage(-10012345, "سلام", { disable_notification: true })
         expect(sent.message_id).toBe(12)
         expect(sent.text).toBe("سلام")
+        const rich = await bot.api.sendRichMessage(-10012345, { markdown: "**Build**", is_rtl: true })
+        expect(rich.message_id).toBe(12)
+        expect(fx.upstream.lastMethod).toBe("sendRichMessage")
         const content = "fixture document " + mode.label
         await bot.api.sendDocument(-10012345, new InputFile(Buffer.from(content), "probe.txt"))
         expect(fx.upstream.upload).toBe(content)
@@ -40,6 +43,6 @@ test("grammY can initialize, send, upload and receive errors with all credential
         expect(fx.upstream.calls).toBe(before)
       })
     }
-    expect(fx.upstream.calls).toBe(19)
+    expect(fx.upstream.calls).toBe(23)
     expect(fx.upstream.mismatch || fx.upstream.leakedHeader).toBe(false)
   }))), 20_000)

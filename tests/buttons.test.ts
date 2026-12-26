@@ -43,6 +43,7 @@ test("inline keyboards decode across the supported request encodings and message
     expect(JSON.parse(String(payload.body)).reply_markup).toEqual(keyboard)
   }
   for (const [method, input] of [
+    ["sendRichMessage", { chat_id: 91, rich_message: { html: "<b>Backup</b>" } }],
     ["sendPhoto", { chat_id: 91, photo: "stored" }],
     ["sendDocument", { chat_id: 91, document: "stored" }],
     ["editMessageText", { ...target, text: "Done" }],
@@ -64,7 +65,7 @@ test("inline keyboards decode across the supported request encodings and message
   expect(JSON.parse(String(rendered.body))).toEqual({ chat_id: "91", text: "Alarm", reply_markup: keyboard })
   const link = { inline_keyboard: [[{ ...button, text: "visit https://example.invalid" }]] }
   const inspected = yield* preparePayload("sendMessage", { chat_id: 91, text: "Alarm", reply_markup: link })
-  expect(inspected.inspection?.urls).toBe(true)
+  expect(inspected.markup?.inline_keyboard.length).toBe(1)
 })))
 
 test("button validation counts UTF-8 bytes and rejects other actions, excess keys and ambiguous data", () =>
@@ -121,7 +122,6 @@ test("poll and answer inputs are bounded, inspected and kept out of the upstream
     const form = new URLSearchParams({ ...answer, show_alert: "1" })
     const parsed = yield* parsePayload(new Request(origin, { method: "POST", body: form }), "answerCallbackQuery")
     expect(parsed.answer).toEqual({ ...answer, show_alert: true })
-    expect(parsed.inspection?.urls).toBe(true)
     expect(parsed.body).toBeNull()
     for (const fields of [
       { callback_query_id: "" }, { callback_query_id: " " }, { callback_query_id: 7 }, { text: "A".repeat(201) },

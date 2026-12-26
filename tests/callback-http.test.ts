@@ -30,7 +30,7 @@ const post = (input: object, headers: Record<string, string> = {}): RequestInit 
 const grantCredential = Effect.fnUntraced(function* (fx: Fixture, bot: BotRecord, item: CredentialRecord) {
   yield* fx.registry.admin(actor, {
     op: "credentialPolicy", target: target(item), bots: [target(bot)], expiresAt: null,
-    policy: { ...item.policy, methods, allowUrls: false },
+    policy: { ...item.policy, methods },
   })
 })
 
@@ -233,7 +233,7 @@ test("a grammY long poll can answer once while a duplicate update and another ca
     const answer = { callback_query_id: query!.id, text: "Received" }
     const calls = fx.upstream.calls
     for (const [route, input] of [
-      [second, answer], [root, { ...answer, callback_query_id: "query_1" }], [root, { ...answer, text: "https://bad.invalid" }],
+      [second, answer], [root, { ...answer, callback_query_id: "query_1" }],
     ] as const) {
       expect((yield* fx.call(route + "/answerCallbackQuery", post(input))).status).toBe(403)
     }

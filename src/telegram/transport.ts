@@ -69,7 +69,8 @@ export const TelegramLive = Layer.effect(Telegram, Effect.gen(function* () {
     else if (body instanceof FormData) request = HttpClientRequest.bodyFormData(request, body)
     else if (body !== null) return yield* invalid()
 
-    const media = method === "sendPhoto" || method === "sendDocument" || method === "sendMediaGroup"
+    const media = method === "sendPhoto" || method === "sendDocument" || method === "sendMediaGroup" ||
+      (method === "sendRichMessage" && (payload.inspection?.richMarkup || payload.inspection?.media.length))
     const result = yield* client.execute(request).pipe(
       Effect.mapError(upstreamError),
       Effect.flatMap((response) => readResponse(response, token)),
@@ -93,7 +94,7 @@ export const TelegramLive = Layer.effect(Telegram, Effect.gen(function* () {
     const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" })
     if (retryAfter && /^\d+$/.test(retryAfter)) headers.set("retry-after", retryAfter)
     // Retain only identifiers needed to bind buttons and authorize edits.
-    const sent = json.ok && (method === "sendMessage" || method === "sendPhoto" || method === "sendDocument" ||
+    const sent = json.ok && (method === "sendMessage" || method === "sendRichMessage" || method === "sendPhoto" || method === "sendDocument" ||
       method === "editMessageText" || method === "editMessageReplyMarkup")
       ? Schema.decodeUnknownOption(sentMessage)(json.result)
       : undefined

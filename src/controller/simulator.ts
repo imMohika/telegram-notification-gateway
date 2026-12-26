@@ -12,6 +12,7 @@ import { back, button, pageSize, pagination, prompt, status, type Render, type S
 const examples: Record<Method, string> = {
   getMe: "{}",
   sendMessage: '{"chat_id":-100123,"text":"Test"}',
+  sendRichMessage: '{"chat_id":-100123,"rich_message":{"markdown":"**Test**"}}',
   sendPhoto: '{"chat_id":-100123,"photo":"file_id"}',
   sendDocument: '{"chat_id":-100123,"document":"file_id"}',
   sendMediaGroup: '{"chat_id":-100123,"media":[{"type":"photo","media":"a"},{"type":"photo","media":"b"}]}',

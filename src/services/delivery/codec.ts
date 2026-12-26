@@ -70,6 +70,15 @@ const bodyHash = Effect.fnUntraced(function* (payload: Payload) {
       ...item, media: resolve(item.media), thumbnail: resolve(item.thumbnail),
     })))
   }
+  if (fields.has("rich_message")) {
+    // Only validated InputMedia slots may reference multipart files.
+    const message = yield* Effect.try({
+      try: () => JSON.parse(String(fields.get("rich_message")), (key, value: unknown) =>
+        key === "media" || key === "thumbnail" ? resolve(value) : value),
+      catch: bad,
+    })
+    fields.set("rich_message", message)
+  }
   // SDKs may also send a file directly under the destination parameter.
   for (const [name, file] of files) fields.set(name, file)
   const ordered = [...fields].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)

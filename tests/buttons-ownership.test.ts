@@ -19,7 +19,7 @@ test("media ownership permits keyboard edits by the sender and never authorizes 
     const owner = { botId: bot.id, credentialId: row.id, tokenRevision: 1 }
     const other = { ...owner, credentialId: "another" }
     const ownership = yield* MessageOwnership
-    for (const [method, message_id] of [["sendPhoto", 1], ["sendDocument", 2]] as const) {
+    for (const [method, message_id] of [["sendPhoto", 1], ["sendDocument", 2], ["sendRichMessage", 5]] as const) {
       const message = { chat: { id: -66 }, message_id, message_thread_id: 22 }
       yield* ownership.record(owner, message, method)
       // A second, conflicting record cannot turn a media message into text.

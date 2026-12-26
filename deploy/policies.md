@@ -6,7 +6,7 @@ A request must pass the rules on both the bot and its credential. A token-only r
 
 ## Start with a preset
 
-Under **Permissions → Presets**, choose **Text notifications** for identity and text, **Notifications + media** to include photos, documents and albums, **Interactive messages** for text, edits, polling and callback answers, or **Template-only messages** for named text templates. **Custom permissions** keeps the draft intact. See the [exact method lists](./controller-design.md#policy-and-simulation). Built-ins preserve existing content constraints. Template-only also sets the allowed names. Buttons need independent intake, delivery and clicker settings.
+Under **Permissions → Presets**, choose **Text notifications** for identity and text, **Notifications + media** to include rich messages, photos, documents and albums, **Interactive messages** for text, edits, polling and callback answers, or **Template-only messages** for named text templates. **Custom permissions** keeps the draft intact. See the [exact method lists](./controller-design.md#policy-and-simulation). Built-ins preserve existing content constraints. Template-only also sets the allowed names. Buttons need independent intake, delivery and clicker settings.
 
 Choose **Apply to draft** after comparing the additions, removals and retained limits. The draft still needs **Review changes → Confirm**. For a shared key, inspect every binding with **Next ›** before confirming. **Why these permissions?** identifies which policy blocks a method and shows each source’s limits. **Compare changes** on an existing grant shows its previous settings.
 
@@ -24,12 +24,13 @@ Open **Networks** on the bot or credential. **Add network** accepts an IPv4 or I
 | Attachments | Choose the permitted Telegram media types. The gateway checks every album item. A thumbnail counts as a photo. An empty selection blocks media. These rules govern the Telegram media fields. They do not inspect file contents or validate MIME types. |
 | Upload limit | Set the combined file limit in bytes, including thumbnails. A limit rejects Telegram file IDs and remote media because the gateway cannot verify their sizes. The smallest configured limit applies. The entire multipart body must also fit within 64 MiB. Enter `clear` to remove the local limit. |
 | Plain text only | Block explicit parse modes and entity lists, including nested captions and quoted text. |
-| Block links | Block explicit link entities, URL previews, remote media URLs and parse modes that could conceal links. The gateway also checks visible text and the result of template rendering. |
 | Template access | Enter up to eight allowed names. The grant can use only `sendMessage` with those defined templates. It cannot send free text, provide custom button labels or answers, edit messages or send media. An enabled `getMe` still works. Enter a single dash (`-`) to remove the restriction on this policy. |
 
-Plain-text URL detection is a conservative heuristic. It recognizes common schemes, bare domain names and IPv4 addresses. It can reject ordinary dotted text and miss unusual spellings or links inside uploaded content. For tightly controlled notifications, use fixed templates with no free-form variables and restrict attachments.
+**Rich messages** require formatting permission. Use explicit `rich_message.blocks` if either policy restricts attachment types or upload sizes. HTML and Markdown can embed remote media outside the media list. Inline media must use HTTPS or a Telegram reference. Use a quoted src as the first HTML attribute or a direct Markdown image destination. The gateway checks nested blocks, media references and thumbnails before dispatch.
 
-For [interactive notifications](./buttons.md), enable a destination for each caller. Link checks cover button labels and answer text. The `editMessageReplyMarkup` permission allows changes to buttons on a caller’s own text, photo and document messages.
+Ordinary links are allowed, including in template variables, button labels and callback answers. The gateway ignores the retired `allowUrls` setting in saved policies and presets. For tightly controlled notifications, use fixed templates without free-form variables and restrict attachments.
+
+For [interactive notifications](./buttons.md), enable a destination for each caller. The `editMessageReplyMarkup` permission allows changes to buttons on a caller’s own text, rich messages, photos and documents.
 
 When `editMessageText` is enabled, the gateway checks the original text message against the same bot, numeric chat ID and credential within a 30-day window. Token-only relay users share one identity for each approved token revision. A replacement relay token cannot edit messages sent under its predecessor. Rotating an issued credential preserves its identity. The gateway stores a keyed fingerprint of the chat ID, the bot, credential, message and topic identifiers, and the send time. It removes ownership records after 30 days. Topic restrictions also apply to the original message's recorded topic. An absent ownership record blocks the edit.
 

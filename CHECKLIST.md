@@ -78,7 +78,7 @@
 - [x] Verify the [three roles](./deploy/controller.md#assign-roles) at both the controller and registry. Reject overlapping IDs, unauthorized grants and buttons issued under a previous role.
 - [x] Select destinations via Telegram's private keyboard and keep manual ID entry. Verify stale selections cannot change a grant.
 - [x] Create a Telegram-managed bot through an owner prompt. Confirm the verified identity and require approval. Reject mismatched identities, stale prompts and unsolicited updates.
-- [x] Enforce [topic, attachment, size, formatting and link restrictions](./deploy/policies.md#content-rules) after payload validation. Test nested fields, combined uploads and unverifiable media references.
+- [x] Enforce [topic, attachment, size and formatting restrictions](./deploy/policies.md#content-rules) after payload validation. Test nested fields, combined uploads and unverifiable media references.
 - [x] Restrict callers to named templates. Test literal variable substitution, parameter smuggling, changed definitions, audit redaction and queued dispatch.
 - [x] Run the simulator for credentials and token-only relays. Verify no network dispatch, activity entry or quota charge.
 - [x] Bind text edits to a successful send. Verify identity, numeric chat, message, topic, expiration, relay replacement and loss of ownership storage.
@@ -90,7 +90,7 @@
 ## 8. Interactive notifications
 
 - [x] Verify that activation requires a private owner confirmation. Refuse unrelated webhooks. Test one-use relay setup codes, controller identity changes, token replacement, ambiguous responses and restart without registration changes.
-- [x] Test callback keyboards for text, photos and documents. Verify byte limits, duplicate fields, URL checks, template restrictions, opaque handles, original response restoration and removal of unrelated keyboards.
+- [x] Test callback keyboards for text, photos and documents. Verify byte limits, duplicate fields, unsupported button actions, template restrictions, opaque handles, original response restoration and removal of unrelated keyboards.
 - [x] Bind routing to bot, sender, chat and message. Verify expiry, numeric user restrictions, simultaneous presses, single-use consumption, replay rejection and endpoint replacement.
 - [x] Test isolated polling with grammY and Fetch. Check offsets, timeout, concurrent polls, policy changes, revoked access during a wait, claim ownership, automatic acknowledgement and duplicate delivery during a pending answer.
 - [x] Enforce message ownership for text and media edits. Block competing edits. Keep previous callbacks inactive after an ambiguous outcome or a failed write.
@@ -145,6 +145,10 @@ A clean export of commit `2795628` passed `bun install --frozen-lockfile`, `bun 
 | v1.4.0 | [Generated OpenAPI validation and CI example runs](tests/developer-contract.test.ts) |
 | v1.4.1 | [Scheduling and cancellation](tests/scheduling.test.ts), [batch retries, lifecycle transitions and simulation](tests/cli.test.ts) |
 | v1.5.0 | [Proxy chains, address families, queued work](tests/access-control.test.ts), [open poll invalidation](tests/callback-http.test.ts), [preset history and persistence](tests/controller-presets.test.ts) |
+
+### Rich messages
+
+- [x] Verify `sendRichMessage` with grammY in all four credential configurations, [nested blocks, local denials and multipart retries](tests/rich-message.test.ts), content policies and keyboard ownership. Check HTTPS-only media, ordinary links, legacy policy decoding, template-only grants, OpenAPI validation and snapshot recovery.
 
 ### Before deploying these changes
 

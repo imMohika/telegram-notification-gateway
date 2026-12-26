@@ -1,3 +1,4 @@
+import { richMessageMigration } from "./rich-message-migration.ts"
 import { presetsMigration } from "./presets-migration.ts"
 import { adminMigration } from "./admin-migration.ts"
 import { SqliteMigrator } from "@effect/sql-sqlite-bun"
@@ -27,6 +28,7 @@ export const MigrationLive = Layer.effectDiscard(
         "0007_administration": adminMigration,
         "0008_presets": presetsMigration,
         "0009_reliability": reliabilityMigration,
+        "0010_rich_messages": richMessageMigration,
       }),
     })
   }),

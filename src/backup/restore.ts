@@ -9,7 +9,7 @@ function reconcile(path: string, now: number) {
   const db = new Database(path, { readwrite: true, create: false })
   try {
     if (db.query("PRAGMA integrity_check").values()[0]?.[0] !== "ok"
-      || db.query("SELECT MAX(migration_id) FROM effect_sql_migrations").values()[0]?.[0] !== 9
+      || db.query("SELECT MAX(migration_id) IN (9, 10) FROM effect_sql_migrations").values()[0]?.[0] !== 1
       || db.query("PRAGMA foreign_key_check").values().length > 0) throw Error("Invalid snapshot")
     db.run("PRAGMA foreign_keys = ON")
     // Publish one self-contained file, including the recovery transaction.

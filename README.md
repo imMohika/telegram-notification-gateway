@@ -8,7 +8,7 @@ Run one service on a host that can reach Telegram. Existing notification helpers
 | Relay with a required key | Use a private API root containing the key, or supply a bearer header. Keep the approved bot token. |
 | Shared managed bot | Use the gateway API root and an issued virtual token. The gateway holds the real bot token. |
 
-All three modes support `getMe`, `sendMessage`, `sendPhoto`, `sendDocument` and `sendMediaGroup`. Owners can enable `editMessageText` for a caller's own recent text messages. The [client contract](./SPEC.md#client-contract) lists payload and authorization rules. The gateway blocks file downloads, arbitrary methods and general bot updates.
+All three modes support `getMe`, `sendMessage`, `sendRichMessage`, `sendPhoto`, `sendDocument` and `sendMediaGroup`. Owners can enable `editMessageText` for a caller's own recent text messages. The [client contract](./SPEC.md#client-contract) lists payload and authorization rules. The gateway blocks file downloads, arbitrary methods and general bot updates.
 
 ## Receive button clicks
 
@@ -33,7 +33,7 @@ Send a [keyboard](./deploy/buttons.md#send-a-keyboard) with the existing notific
 - [Consumer integration](./deploy/developer.md) includes the [agent skill](./skills/telegram-notification-gateway/SKILL.md), [OpenAPI contract](./openapi.json), CI examples, local simulation, batches and incident updates.
 - [Local Telegram pilot](./deploy/pilot.md) runs a private test group, two temporary callback tunnels and a signed receiver. Use `bun run pilot preflight` to check connectivity without bot tokens.
 - [Telegram controller](./deploy/controller.md) covers owner, operator and viewer roles, private chat selection and native bot creation. Only configured accounts can open the controller. Owners grant access.
-- [Permissions and templates](./deploy/policies.md) covers topic, file, formatting and URL restrictions. **Simulate** explains a decision without consuming quota or sending a message.
+- [Permissions and templates](./deploy/policies.md) covers topic, file and formatting restrictions. **Simulate** explains a decision without consuming quota or sending a message.
 - [Delivery](./deploy/delivery.md) covers idempotency keys, encrypted receipts, optional queued text delivery and recovery. Existing clients remain synchronous by default.
 - [Reports and alerts](./deploy/controller.md#reports-and-alerts) covers UTC usage reports, incident notifications and expiry reminders. Subscriptions start off.
 
@@ -134,6 +134,21 @@ await bot.api.sendMessage(process.env.TELEGRAM_CHAT_ID!, "Backup completed.")
 ```
 
 **Bun Fetch** clients can also call Telegram-compatible endpoints directly. See the [independent HTTP compatibility test](./tests/fetch.test.ts) for URL-encoded forms, bearer keys, multipart uploads and rate limits.
+
+### Send a rich notification
+
+For existing registrations, enable `sendRichMessage` on the bot and on each applicable credential. Use one of `html`, `markdown` or `blocks` in [Telegram’s rich message format](https://core.telegram.org/bots/api#inputrichmessage).
+
+```ts
+await bot.api.sendRichMessage(process.env.TELEGRAM_CHAT_ID!, {
+  blocks: [
+    { type: "heading", size: 2, text: "Backup completed" },
+    { type: "paragraph", text: ["Verified ", { type: "bold", text: "12 files" }] },
+  ],
+})
+```
+
+For Fetch, send `{"chat_id":"-10012345","rich_message":{"markdown":"**Backup completed**"}}` as JSON. In forms, JSON-encode the `rich_message` field. Use explicit blocks when [content rules](./deploy/policies.md#content-rules) restrict media types or upload sizes. Rich sends support synchronous idempotency and callback keyboards.
 
 ## Delivery and troubleshooting
 

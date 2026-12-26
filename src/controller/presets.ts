@@ -7,8 +7,8 @@ import { TemplateNames } from "../services/rules.ts"
 import { back, button, confirm, Operator, pageSize, pagination, prompt, timestamp, validLabel, type Render, type Step } from "./ui.ts"
 
 // A portable preset never includes destinations, bot template bodies or bindings.
-const { methods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, allowUrls, templateNames } = Policy.fields
-const Portable = Schema.Struct({ methods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, allowUrls, templateNames })
+const { methods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, templateNames } = Policy.fields
+const Portable = Schema.Struct({ methods, limit, topics, mediaTypes, maxUploadBytes, allowFormatting, templateNames })
 type Portable = typeof Portable.Type
 const portable = Schema.decodeUnknownSync(Portable)
 const Revisions = Schema.Array(Schema.Struct({

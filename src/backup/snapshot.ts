@@ -15,7 +15,7 @@ function snapshot() {
   const copy = new Database(destination, { readonly: true })
   try {
     return copy.query("PRAGMA integrity_check").values()[0]?.[0] === "ok"
-      && copy.query("SELECT MAX(migration_id) FROM effect_sql_migrations").values()[0]?.[0] === 9
+      && copy.query("SELECT MAX(migration_id) FROM effect_sql_migrations").values()[0]?.[0] === 10
   } finally {
     copy.close()
   }

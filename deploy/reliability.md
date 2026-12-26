@@ -51,7 +51,7 @@ umask 077
 bun src/backup/restore.ts "$ARCHIVE" "$RESTORE_DIR/gateway.sqlite"
 ```
 
-The command checks authentication, SQLite integrity, foreign keys and schema version 9. It rejects an existing output or leftover SQLite journal. It runs offline and publishes only a reconciled file. An invalid key or altered archive leaves no output. Use the [manual restore procedure](./delivery.md#reconcile-a-restored-queue) for older, unencrypted snapshots.
+The command checks authentication, SQLite integrity, foreign keys and schema version 9 or 10. It rejects an existing output or leftover SQLite journal. It runs offline and publishes only a reconciled file. An invalid key or altered archive leaves no output. Use the [manual restore procedure](./delivery.md#reconcile-a-restored-queue) for older, unencrypted snapshots.
 
 A restored gateway begins under a global lockdown. The restore disables active bots and credentials, retires previous secrets, suspends database-managed members and clears subscriptions, pending registrations, unclaimed codes and diagnostic results. Pending sends become unknown. Callback destinations and events are removed, and active Telegram intake requires recovery. Existing network restrictions and other policy settings remain in place. The audit records a system restore.
 

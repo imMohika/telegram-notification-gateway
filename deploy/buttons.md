@@ -36,9 +36,9 @@ Content-Type: application/json
 }
 ```
 
-Use a numeric `chat_id`. Supply `reply_markup` as a JSON object in a JSON request. In a query, URL-encoded form or multipart upload, serialize that object as JSON in one field. The gateway accepts callback keyboards on `sendMessage`, including [templates](./policies.md), `sendPhoto` and `sendDocument`. Albums do not accept keyboards. A template-only grant blocks consumer-supplied button labels and custom answers. Other grants can combine a named template with a keyboard.
+Use a numeric `chat_id`. Supply `reply_markup` as a JSON object in a JSON request. In a query, URL-encoded form or multipart upload, serialize that object as JSON in one field. The gateway accepts callback keyboards on `sendMessage`, including [templates](./policies.md), `sendRichMessage`, `sendPhoto` and `sendDocument`. Rich messages use the same top-level `reply_markup` field. Embedded button blocks and tags are unsupported. Albums do not accept keyboards. A template-only grant blocks consumer-supplied button labels and custom answers. Other grants can combine a named template with a keyboard.
 
-Each keyboard allows up to 100 buttons in rows of one to eight. A button accepts exactly two fields. Use a nonblank `text` label of up to 64 Unicode code points. Supply `callback_data` of 1 to 64 UTF-8 bytes, as required by [Telegram's callback button format](https://core.telegram.org/bots/api#inlinekeyboardbutton). URL buttons, payment buttons, web apps and reply keyboards are unsupported. A policy that blocks links also checks button labels.
+Each keyboard allows up to 100 buttons in rows of one to eight. A button accepts exactly two fields. Use a nonblank `text` label of up to 64 Unicode code points. Supply `callback_data` of 1 to 64 UTF-8 bytes, as required by [Telegram's callback button format](https://core.telegram.org/bots/api#inlinekeyboardbutton). URL buttons, payment buttons, web apps and reply keyboards are unsupported.
 
 Use a short action reference in `callback_data`. Keep credentials and personal details out of it. The gateway replaces every action reference with a fresh random handle before contacting Telegram. It restores your value in the returned keyboard and in the delivered event. It strips keyboards embedded in replies to other messages. [Idempotency keys](./delivery.md) compare your original request.
 

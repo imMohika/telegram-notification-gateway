@@ -34,15 +34,13 @@ export const PolicyRules = {
   mediaTypes: Schema.optionalKey(Schema.Array(MediaType).check(Schema.isUnique())),
   maxUploadBytes: Schema.optionalKey(UploadBytes),
   allowFormatting: Schema.optionalKey(Schema.Boolean),
-  allowUrls: Schema.optionalKey(Schema.Boolean),
   templates: Schema.optionalKey(Templates),
   templateNames: Schema.optionalKey(TemplateNames),
 }
 
 export interface Inspection {
   readonly formatting: boolean
-  readonly markup: boolean
-  readonly urls: boolean
+  readonly richMarkup?: boolean
   readonly reply: boolean
   readonly media: readonly MediaType[]
   // A Telegram file ID or URL has no verifiable byte count.

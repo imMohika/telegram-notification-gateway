@@ -84,8 +84,7 @@ export function restrictions(policy: Policy, bot: boolean, finish: Update): Step
         here, (value) => value === "clear" ? reset("maxUploadBytes")
           : validNumber(value) && validBytes(Number(value)) ? change({ maxUploadBytes: Number(value) }) : invalid,
       ))],
-      [button(policy.allowUrls === false ? "Permit links" : "Block links", change({ allowUrls: policy.allowUrls === false })),
-        button(policy.allowFormatting === false ? "Permit formatting" : "Plain text only",
+      [button(policy.allowFormatting === false ? "Permit formatting" : "Plain text only",
           change({ allowFormatting: policy.allowFormatting === false }))],
       [button("Template access", prompt(
         "Send up to eight names separated by spaces. This blocks free text, edits and media. Send a single dash (-) to remove this restriction. The bot must define each template.",

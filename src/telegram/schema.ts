@@ -1,3 +1,4 @@
+import { httpsMedia, richMessage } from "./rich.ts"
 import { Effect, Schema } from "effect"
 import type { Method } from "../services/contracts.ts"
 import { TemplateName, Variables } from "../services/rules.ts"
@@ -107,20 +108,17 @@ const attachment = Schema.String.check(Schema.isPattern(/^attach:\/\/[a-zA-Z0-9_
 const media = Schema.Union([
   attachment,
   Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,1024}$/)),
-  Schema.String.check(
-    Schema.isPattern(/^https:\/\/[^\s\\]+$/i),
-    Schema.makeFilter((s) => URL.canParse(s) && new URL(s).hostname.length > 0),
-  ),
+  httpsMedia,
 ])
 const documentOptions = {
   ...captionOptions,
   thumbnail: optional(attachment),
   disable_content_type_detection: flag,
 }
-const albumItem = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("photo"), media, ...photoOptions }),
-  Schema.Struct({ type: Schema.Literal("document"), media, ...documentOptions }),
-  Schema.Struct({
+const mediaItems = {
+  photo: Schema.Struct({ type: Schema.Literal("photo"), media, ...photoOptions }),
+  document: Schema.Struct({ type: Schema.Literal("document"), media, ...documentOptions }),
+  video: Schema.Struct({
     type: Schema.Literal("video"),
     media,
     ...photoOptions,
@@ -130,7 +128,7 @@ const albumItem = Schema.Union([
     duration: optional(positive),
     supports_streaming: flag,
   }),
-  Schema.Struct({
+  audio: Schema.Struct({
     type: Schema.Literal("audio"),
     media,
     ...captionOptions,
@@ -139,7 +137,8 @@ const albumItem = Schema.Union([
     performer: optional(Schema.String),
     title: optional(Schema.String),
   }),
-])
+}
+const albumItem = Schema.Union(Object.values(mediaItems))
 const album = Schema.Array(albumItem).check(
   Schema.isMinLength(2),
   Schema.isMaxLength(10),
@@ -168,6 +167,7 @@ export const schemas = {
   getUpdates: poll,
   answerCallbackQuery: answer,
   sendMessage: Schema.Union([Schema.Struct({ ...sendOptions, ...formatting, reply_markup: keyboard }), templateMessage]),
+  sendRichMessage: Schema.Struct({ ...sendOptions, rich_message: richMessage(mediaItems), reply_markup: keyboard }),
   sendPhoto: Schema.Struct({ ...sendOptions, ...photoOptions, photo: media, reply_markup: keyboard }),
   sendDocument: Schema.Struct({ ...sendOptions, ...documentOptions, document: media, reply_markup: keyboard }),
   sendMediaGroup: Schema.Struct({ ...sendOptions, media: album }),

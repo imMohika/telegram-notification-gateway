@@ -1,5 +1,4 @@
 import { Effect, Schema } from "effect"
-import { containsUrl } from "../telegram/inspection.ts"
 import { GatewayError, type Method, type Payload, type Policy } from "./contracts.ts"
 import { namesIn, placeholder } from "./rules.ts"
 
@@ -36,7 +35,6 @@ export function intersectRules(bot: Policy, credential: Policy): Partial<Policy>
     ...(bot.templates && { templates: bot.templates }),
     ...(Number.isFinite(maxUploadBytes) && { maxUploadBytes }),
     ...(bot.allowFormatting === false || credential.allowFormatting === false ? { allowFormatting: false } : {}),
-    ...(bot.allowUrls === false || credential.allowUrls === false ? { allowUrls: false } : {}),
   }
 }
 
@@ -46,7 +44,6 @@ export function describeRules(policy: Policy) {
   if (policy.mediaTypes) lines.push("Attachments · " + (policy.mediaTypes.join(", ") || "None"))
   if (policy.maxUploadBytes) lines.push("Uploads only · " + policy.maxUploadBytes + " bytes total")
   if (policy.allowFormatting === false) lines.push("Plain text only")
-  if (policy.allowUrls === false) lines.push("No URLs or parse modes")
   if (policy.templates?.length) lines.push("Defined templates · " + policy.templates.map((t) => t.name).join(", "))
   if (policy.templateNames) lines.push("Templates only · " + (policy.templateNames.join(", ") || "None"))
   return lines
@@ -78,6 +75,10 @@ export const evaluatePolicy = Effect.fnUntraced(function* (
     }
     if (details.reply) return yield* deny("Topic restrictions do not allow reply targets.")
   }
+  // Telegram parses HTML and Markdown media URLs independently of the media list.
+  if (details.richMarkup && (policy.mediaTypes || policy.maxUploadBytes !== undefined)) {
+    return yield* deny("Use explicit rich blocks so attachment restrictions can be verified.")
+  }
   const allowedMedia = policy.mediaTypes
   if (allowedMedia && details.media.some((type) => !allowedMedia.includes(type))) {
     return yield* deny("An attachment type is blocked.")
@@ -87,9 +88,6 @@ export const evaluatePolicy = Effect.fnUntraced(function* (
     if (details.uploadBytes > policy.maxUploadBytes) return yield* deny("The combined upload exceeds the byte limit.")
   }
   if (policy.allowFormatting === false && details.formatting) return yield* deny("Only plain text is allowed.")
-  if (policy.allowUrls === false && (details.urls || details.markup)) {
-    return yield* deny("This policy blocks links and parse modes that could hide links.")
-  }
 
   // A template-only grant must not smuggle arbitrary visible text in button labels.
   if (policy.templateNames && payload.markup?.inline_keyboard.length) {
@@ -110,7 +108,6 @@ export const evaluatePolicy = Effect.fnUntraced(function* (
   // A function replacement treats user data literally and never expands it twice.
   const text = definition.text.replace(placeholder, (_, name: string) => variables[name]!)
   if (!validText(text)) return yield* deny("The rendered text must be 1 to 4096 characters.", "BadRequest")
-  if (policy.allowUrls === false && containsUrl(text)) return yield* deny("The rendered text contains a link.")
   return {
     ...payload,
     body: JSON.stringify({

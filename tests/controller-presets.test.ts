@@ -13,7 +13,7 @@ import { actor, approve, issue, rejects, run, secret, syntheticSettings, target 
 
 const base: Policy = {
   methods: ["getMe"], destinations: "allowlist", chats: ["-10042"], limit: 25,
-  allowUrls: false, templates: [{ name: "build", text: "PRIVATE_TEMPLATE" }],
+  allowFormatting: false, templates: [{ name: "build", text: "PRIVATE_TEMPLATE" }],
 }
 const choose = (page: Page, label: string) => {
   const button = page.rows.flat().find((button) => button.text === label)
@@ -40,7 +40,7 @@ test("built-in presets retain destinations and restrictions, and template access
     const text = yield* apply(choose(menu, "Text notifications"))
     expect(text.methods).toEqual(["getMe", "sendMessage"])
     const media = yield* apply(choose(menu, "Notifications + media"))
-    expect(media.methods).toEqual(["getMe", "sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup"])
+    expect(media.methods).toEqual(["getMe", "sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup", "sendRichMessage"])
     const interactive = yield* apply(choose(menu, "Interactive messages"))
     expect(interactive.methods).toEqual([
       "getMe", "sendMessage", "editMessageText", "editMessageReplyMarkup", "getUpdates", "answerCallbackQuery",
@@ -49,7 +49,7 @@ test("built-in presets retain destinations and restrictions, and template access
     const template = yield* apply(enter.input!("build"))
     expect(template.templateNames).toEqual(["build"])
     for (const policy of [text, media, interactive, template]) {
-      expect(policy.allowUrls).toBe(false)
+      expect(policy.allowFormatting).toBe(false)
       expect(policy.limit).toBe(25)
       expect(policy.chats).toEqual(base.chats)
       expect(policy.templates?.length).toBe(1)

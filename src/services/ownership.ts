@@ -22,7 +22,8 @@ export const MessageOwnershipLive = Layer.effect(MessageOwnership, Effect.gen(fu
   const record = Effect.fn("MessageOwnership.record")(function* (
     owner: Sender, message: SentMessage, method: Method = "sendMessage",
   ) {
-    if (method !== "sendMessage" && method !== "sendPhoto" && method !== "sendDocument") return yield* invalid()
+    if (method !== "sendMessage" && method !== "sendRichMessage" &&
+        method !== "sendPhoto" && method !== "sendDocument") return yield* invalid()
     const at = yield* Clock.currentTimeMillis
     yield* sql`INSERT INTO message_owners (botId, chatKey, messageId, credentialId, tokenRevision, threadId, sentAt, method)
       VALUES (${owner.botId}, ${chatKey(owner.botId, String(message.chat.id))}, ${message.message_id},

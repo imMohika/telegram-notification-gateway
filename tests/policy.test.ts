@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { Policy, Registry, methods, type Method } from "../src/services/contracts.ts"
+import { PolicyJson } from "../src/services/registry/schema.ts"
 import { applyPolicy, intersectRules } from "../src/services/policy.ts"
 import { preparePayload } from "../src/telegram/payload.ts"
 import { actor, approve, issue, rejects, run, secret, target } from "./registry.fixture.ts"
@@ -22,11 +23,11 @@ function check(
 test("bot and credential permissions intersect by chat and topic, including missing and conflicting topics", () =>
   Effect.runPromise(Effect.gen(function* () {
     const topics = ["-52:7", "-52:9", "-53:8"]
-    const narrow = { topics: ["-52:9", "-53:7"], allowUrls: true, maxUploadBytes: 300, mediaTypes: ["audio", "photo"] } as const
+    const narrow = { topics: ["-52:9", "-53:7"], maxUploadBytes: 300, mediaTypes: ["audio", "photo"] } as const
     const effective = intersectRules({
-      ...bot, topics, allowUrls: false, maxUploadBytes: 150, mediaTypes: ["photo", "document"],
+      ...bot, topics, maxUploadBytes: 150, mediaTypes: ["photo", "document"],
     }, { ...grant, ...narrow })
-    expect(effective).toEqual({ topics: ["-52:9"], mediaTypes: ["photo"], allowUrls: false, maxUploadBytes: 150 })
+    expect(effective).toEqual({ topics: ["-52:9"], mediaTypes: ["photo"], maxUploadBytes: 150 })
     const allowed = yield* check({ topics }, "sendMessage", { ...fields, message_thread_id: 9 }, narrow)
     expect(allowed.threadId).toBe(9)
     for (const probe of [
@@ -41,7 +42,19 @@ test("bot and credential permissions intersect by chat and topic, including miss
     yield* applyPolicy({ ...bot, topics }, null, "editMessageText", { ...edit, threadId: 7 })
   })))
 
-test("URL restrictions include text, hidden entities, previews, quotes, remote media and nested album content", () =>
+test("legacy policies ignore the retired link flag and retain template restrictions", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const decode = Schema.decodeUnknownEffect(PolicyJson)
+    const previous = yield* decode(JSON.stringify({ ...bot, allowUrls: false, allowFormatting: false }))
+    expect(Object.hasOwn(previous, "allowUrls")).toBeFalse()
+    const input = yield* preparePayload("sendMessage", { ...fields, text: "https://example.invalid" })
+    yield* applyPolicy(previous, null, "sendMessage", input)
+    const locked = yield* decode(JSON.stringify({ ...previous, allowUrls: false, templateNames: ["alert"] }))
+    yield* rejects(applyPolicy(locked, null, "sendMessage", input), "Forbidden")
+    expect(locked.allowFormatting).toBeFalse()
+  })))
+
+test("links are accepted in text, hidden entities, previews, quotes, remote media and nested album content", () =>
   Effect.runPromise(Effect.gen(function* () {
     for (const extra of [
       { text: "See preview.invalid/path" }, { text: "tg://user?id=1" }, { text: "https://127.0.0.1" },
@@ -49,21 +62,21 @@ test("URL restrictions include text, hidden entities, previews, quotes, remote m
       { entities: [{ type: "text_link", offset: 0, length: 1, url: "tg://x" }] },
       { link_preview_options: { url: "https://preview.invalid" } },
       { reply_parameters: { message_id: 4, quote: "abc", quote_entities: [{ type: "url", offset: 0, length: 3 }] } },
-    ]) yield* rejects(check({}, "sendMessage", { ...fields, ...extra }, { allowUrls: false }), "Forbidden")
-    yield* rejects(check({ allowUrls: false }, "sendPhoto", { chat_id: -52, photo: "https://media.invalid/x" }), "Forbidden")
+    ]) yield* check({}, "sendMessage", { ...fields, ...extra })
+    yield* check({}, "sendPhoto", { chat_id: -52, photo: "https://media.invalid/x" })
     const group = { chat_id: -52, media: [
       { type: "photo", media: "a" },
       { type: "video", media: "b", caption: "item", caption_entities: [
         { type: "text_link", offset: 0, length: 2, url: "https://example.invalid" },
       ] },
     ] }
-    for (const restriction of [{ allowUrls: false }, { allowFormatting: false }, { mediaTypes: ["photo"] }] as const) {
+    for (const restriction of [{ allowFormatting: false }, { mediaTypes: ["photo"] }] as const) {
       yield* rejects(check(restriction, "sendMediaGroup", group), "Forbidden")
     }
     yield* rejects(check({ allowFormatting: false }, "sendMessage", {
       ...fields, reply_parameters: { message_id: 4, quote_parse_mode: "Markdown" },
     }), "Forbidden")
-    yield* check({ allowUrls: false }, "sendMessage", fields)
+    yield* check({}, "sendMediaGroup", group)
   })))
 
 test("upload limits count all parts and reject unverifiable IDs and URLs", () =>
@@ -83,7 +96,7 @@ test("upload limits count all parts and reject unverifiable IDs and URLs", () =>
     yield* applyPolicy(bot, { ...grant, maxUploadBytes: 9 }, "sendDocument", input)
   })))
 
-test("template-only grants allow exact variables and strip all gateway fields; rendering cannot bypass URL or length rules", () =>
+test("template-only grants allow exact variables and strip all gateway fields; rendering respects length limits", () =>
   Effect.runPromise(Effect.gen(function* () {
     const definition = { templates: [
       { name: "build", text: "Job {{job}} ended on {{host}}. Result for {{job}}." },
@@ -113,9 +126,9 @@ test("template-only grants allow exact variables and strip all gateway fields; r
     yield* rejects(check(definition, "sendMessage", { chat_id: -52, template: "missing" }), "Forbidden")
     yield* rejects(check(definition, "sendPhoto", { chat_id: -52, photo: "x" }, credential), "Forbidden")
     yield* rejects(check(definition, "editMessageText", { ...fields, message_id: 2 }, credential), "Forbidden")
-    yield* rejects(check({ ...definition, allowUrls: false }, "sendMessage", {
+    yield* check(definition, "sendMessage", {
       ...input, variables: { ...variables, host: "hidden.invalid" },
-    }), "Forbidden")
+    }, credential)
     yield* rejects(check({ templates: [{ name: "long", text: "{{x}}".repeat(17) }] }, "sendMessage", {
       chat_id: -52, template: "long", variables: { x: "A".repeat(255) },
     }), "BadRequest")
@@ -150,3 +163,23 @@ test("rule schema rejects ambiguous definitions and policy audits exclude templa
   expect(audit.includes("configured")).toBe(true)
   expect(audit.includes("Private template canary")).toBe(false)
 })))
+
+test("rich messages enforce formatting, media and template grants independently", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const blocks = { chat_id: -52, rich_message: { blocks: [{ type: "paragraph", text: "Report" }] } }
+    const markup = { chat_id: -52, rich_message: { markdown: "**Report**" } }
+    for (const policy of [{ allowFormatting: false }, { templateNames: [] }, { methods: ["sendMessage"] }] as const) {
+      yield* rejects(check({}, "sendRichMessage", blocks, policy), "Forbidden")
+    }
+    for (const policy of [{ mediaTypes: [] }, { maxUploadBytes: 40 }] as const) {
+      yield* check(policy, "sendRichMessage", blocks)
+      yield* rejects(check(policy, "sendRichMessage", markup), "Forbidden")
+    }
+    const embedded = yield* check({}, "sendRichMessage", {
+      chat_id: -52, rich_message: {
+        markdown: "![](tg://photo?id=report)", media: [{ id: "report", media: { type: "photo", media: "file_id" } }],
+      },
+    })
+    expect(embedded.inspection?.media).toEqual(["photo"])
+    expect(embedded.inspection?.uploadBytes).toBeNull()
+  })))
