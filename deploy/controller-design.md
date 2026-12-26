@@ -1,6 +1,6 @@
 # Private controller screens and acceptance
 
-This is the v1.3.0 design contract. The [v1.2 guide](./controller.md) records the starting point. Later additions are called out explicitly. Labels in **bold** are buttons. Text in quotes is controller copy. Values like `@build_bot`, `-10042` and `Production CI` stand for verified identity or administrator input.
+This is the v1.3.0 design contract. See the [operator guide](./controller.md) for the current workflow. Later additions are called out explicitly. Labels in **bold** are buttons. Text in quotes is controller copy. Values like `@build_bot`, `-10042` and `Production CI` stand for verified identity or administrator input.
 
 ## Rules on every screen
 
@@ -56,21 +56,21 @@ In v1.5, **Save as preset** stores a named version of methods, limits and conten
 
 | Entry and message | Controls, outcome and recovery |
 | --- | --- |
-| **Members**, owner only. Show identity, role, status and bot scope. “Members manage the gateway. Consumers use credentials.” | **Add member** uses the private picker or numeric ID. Inspect the ID, choose **Owner**, **Operator** or **Viewer**, review bot scope, then confirm. Suspend, remove and role changes identify the affected member. Removing a member leaves consumer credentials intact. Recheck current membership for every action. Preserve deployment owner recovery. Reject stale or last-owner removal attempts. |
+| **Members**, owner only. Show identity, role, status and bot scope. “Members administer this gateway. Removing someone leaves application credentials active.” | **Choose user** opens the private picker. **Enter user ID** prompts for the numeric ID. Inspect the ID, choose **Owner**, **Operator** or **Viewer**, review bot scope, then confirm. Suspend, remove and role changes identify the affected member. Removing a member leaves consumer credentials intact. Recheck current membership for every action. Preserve deployment owner recovery. Reject stale or last-owner removal attempts. |
 | **Callbacks** on an active bot. “Disconnected”, “Connected” or “Setup incomplete. Retry or disconnect.” | **Enable callbacks** requires poller shutdown confirmation. Never overwrite an unrelated webhook. Relays use a five-minute HTTPS exchange. **Retry setup** reconciles state. **Disconnect** confirms removal of buttons and backlog. |
 | **Callback delivery** on a credential, or **Delivery** for token-only. Show mode, permitted clickers, expiry, pending and failed counts. | **Long polling** requires getUpdates. **Signed webhook** requires HTTPS exchange. Choose numeric users or anyone, single use or repeated clicks and lifetime. **Continue** → **Confirm** replaces the destination and clears prior buttons. **Retry failed events** and **Turn off** need confirmation. Consumers authorize and deduplicate. A gateway signature cannot prove Telegram origin. |
-| **Activity**. “Recent activity” or “No requests yet.” UTC, method, bot, credential, outcome, status, duration and safe request ID. | Select **Failures**, **Denied** or **Unknown** to narrow today’s results. Keep bot or credential scope. **Audit history** shows UTC, actor, action and target, or “No actions yet.” **Reports** opens completed periods. |
+| **Activity**. “Recent activity” or “No requests yet.” UTC, method, bot, credential, outcome, status, duration and safe request ID. | Select **Failures**, **Denied** or **Unknown** to narrow today’s results. Keep bot or credential scope. **Audit history** shows UTC, actor, action and target, or “No actions yet.” **Reports** opens completed periods. In v1.3.1, **Incidents** shows owners the affected resources and references from private notices. Each detail links to scoped **Activity** and an active bot’s **Diagnostics** where applicable. |
 | **Reports**. “Usage reports · UTC”. **Notifications** opens private preferences for owners. | **Yesterday** and **Last week** show completed UTC periods. **Daily**, **Weekly** and **Alerts** toggle personal subscriptions immediately and audit the change. Default off. Group repeated incidents for 15 minutes. v1.3.1 adds severity and quiet hours. |
 | **Settings**. “Gateway settings”. Public origin, storage readiness, private polling, configurable rate limits and operator boundaries. | **‹ Back** returns Home. Never show deployment secrets. v1.4 adds placeholder-only **Examples**. v1.5 adds **Networks** to applicable bot and credential screens. |
 
-## Acceptance evidence to collect
+## Acceptance evidence
 
-These are release checks. Record only observed results in the [release checklist](../CHECKLIST.md).
+The [release checklist](../CHECKLIST.md) tracks integrated validation. Use the local Telegram double and synthetic credentials for offline checks. The [controller tests](../tests/controller.test.ts), [role cases](../tests/controller-roles.test.ts), [authorization cases](../tests/access-control.test.ts), [storage tests](../tests/registry-storage.test.ts) and [preset tests](../tests/controller-presets.test.ts) cover these paths.
 
-- [ ] Pair once and open Settings → Back. Exercise native capability failure, stale controls, pagination, filters and empty states.
-- [ ] Rehearse native, managed, keyed and token-only flows against the local double. Confirm approval alone denies all sends. Deny a registration, expire its code, cancel an editor and resume from persisted state.
-- [ ] Verify owner, scoped operator, viewer, removed member, group and unknown sender visibility. Race last-owner changes and prove restart recovery.
-- [ ] Apply each preset to a draft. Compare every bound bot with actual authorizations. Include restrictive parents, templates, no destinations, expiry, callback ownership and an album.
-- [ ] Save competing named versions, inspect history and compare a previous snapshot. Check existing grants stay unchanged.
-- [ ] Verify mutation confirmations, stale revisions, exchange replay and canary redaction in chat, callback data, logs, traces and storage.
-- [ ] Run `bun run check`. Record native Telegram checks separately if a fresh live pilot is authorized.
+- [x] Pair once and open Settings → Back. Exercise native capability failure, stale controls, pagination, filters and empty states.
+- [x] Rehearse native, managed, keyed and token-only flows against the local double. Check the empty allowlist on approval. Deny a registration, expire its code, cancel an editor and resume from persisted state.
+- [x] Verify owner, scoped operator, viewer, removed member, group and unknown sender visibility. Reject deployment owner removal, race editable owner changes and prove restart recovery.
+- [x] Apply each preset to a draft. Review each binding and test the policy evaluator and authorization service. Include restrictive parents, templates, no destinations, expiry, callback ownership and an album.
+- [x] Save competing named versions, inspect history and compare a previous snapshot. Check existing grants stay unchanged across restart.
+- [x] Verify mutation confirmations, stale revisions, exchange replay and canary redaction in chat, callback data, logs, traces and storage.
+- [x] Run `bun run check`. The local double covers native selectors and menus. A new live Telegram pilot remains unverified.

@@ -2,6 +2,16 @@
 
 Open a private chat with the dedicated controller. Send `/start` to see your role and the current gateway state. Telegram attaches the inline management keyboard just below that reply. The keyboard works while the controller is running. Use `/cancel` to discard a draft and return home. Only the latest menu works. Buttons and prompts expire after five minutes. Group chats and unknown users receive no inventory or credentials.
 
+## Set up the first consumer
+
+1. Choose **Add a bot**. Choose **Create a new Telegram bot**, **Connect an existing bot** for managed access or **Register a relay bot** for an application that holds the real token. Never send that token in chat. Follow the [private exchange instructions](../README.md#exchange-secrets).
+2. Open **Review registrations** after verification. Inspect the username, numeric ID and mode. **Approve → Confirm** saves the bot with an empty destination allowlist. It still cannot send.
+3. Choose **Choose destinations**. Pick a chat or enter numeric IDs. Open **Presets**, compare the proposed policy and choose **Apply to draft**. Adjust [permissions and content rules](./policies.md) as needed. **Review changes → Confirm** saves the bot policy.
+4. Choose **New virtual token** or **New relay key** and label the application. Check the inherited destinations, methods, expiry and rate. A relay also offers **Allow token only**. This option shares access and quota across all holders of the approved Telegram token. It removes independent caller revocation.
+5. Review the effective access for every binding. **Confirm** creates a five-minute claim code. Transfer the code privately. Only the recipient’s one-use HTTPS redemption returns a usable credential. **View credentials** shows claimed grants. Check **Settings → Examples** for a copyable HTTP request with placeholders.
+
+**‹ Back** inside a draft preserves your edits. **Cancel**, `/cancel`, a new `/start`, timeout or restart loses unsaved edits. Existing Telegram bots and completed gateway actions remain in place. Codes can still work until their deadlines. Check pending submissions and issued credentials before requesting a fresh code. Use **Continue setup** on the saved bot to resume, or **Deny** a pending submission. Retire a saved bot only after checking affected consumers and disconnecting callbacks.
+
 ## Assign roles
 
 Set numeric Telegram user IDs in the [deployment environment](../.env.example). Separate multiple IDs with commas. Assign each ID once. Keep at least one owner. Restart the service after changing the lists. The controller drops open menus on restart and refuses outstanding enrollment and claim codes from former owners.
@@ -12,7 +22,11 @@ Set numeric Telegram user IDs in the [deployment environment](../.env.example). 
 | `OPERATOR_USER_IDS` | Operator | Inspect activity and settings. Suspend bots or disable credentials to contain an incident. |
 | `VIEWER_USER_IDS` | Viewer | Inspect bots, credential metadata, settings, activity, audit history and completed usage reports. |
 
-Owners and operators also have viewer access. All three roles can simulate a credential's permissions. Only owners can restore access, approve a registration, replace a token or permanently revoke a grant. The registry checks the actor again for every change. Both secondary lists default to empty. Remove an ID from all lists to withdraw controller access. Revoke any separate credentials it holds.
+Environment roles are fixed and cover all bots. Both secondary lists default to empty. At least one deployment owner is always required for recovery. Existing deployments retain their roles during migration. An environment entry takes precedence over a database entry for the same ID. Startup retires the overridden entry, so removing the environment ID later cannot silently restore old access. For rollback, retain a pre-upgrade backup and restore the corresponding configuration. Verify the owner list before starting an older version.
+
+Use **Members → Choose user** or **Enter user ID** to add another person. Verify the numeric ID, choose a role and confirm. **Owner** grants full administrative access. **Viewer** can read global inventory and reports. For **Operator**, choose the bots the person may inspect and suspend. A scoped operator sees activity only for those bots. They may inspect and disable a credential only when every binding is in scope. Global reports and audit history are hidden from scoped operators. All roles can simulate visible grants. Only owners can restore access, approve a registration, replace a token or permanently revoke a grant.
+
+Open an editable member to reassign, suspend, restore or remove them. Confirmed changes invalidate the member’s old menus, pending exchanges and personal subscriptions. Use **Member activity** to inspect administrative actions. A member is a human administrator. A consumer is an application. Removing a member leaves consumer credentials active, so revoke or rotate those separately when needed.
 
 ## Register a managed bot
 
@@ -40,6 +54,14 @@ Open **Credentials** and choose **Simulate** on a credential. Pick a bot and met
 
 Open **Reports** to inspect yesterday or the last completed Monday–Sunday week in UTC. Owners can also toggle their own **Daily**, **Weekly** and **Alerts** deliveries. Use **Activity** and the request ID to investigate individual outcomes. Check the destination before resending a request with an unknown outcome.
 
+**Needs attention** opens today’s unsuccessful requests. **Failures**, **Denied** and **Unknown** narrow the list to failed or rejected requests, local refusals and uncertain outcomes respectively. These counters start at 00:00 UTC. Accepted sends count each album once. Quota reservations still count each item. **All activity** returns to the retained history for the same bot or credential.
+
+Owners can open **Activity → Incidents** to match a private notice with its reference in the structured logs. A bot or credential’s Activity screen narrows the incident list to that resource. Choose an entry for its recovery guidance and links to the affected activity and diagnostics. A backup incident has no bot to diagnose. Check the [recovery guide](./reliability.md) and storage logs.
+
+Owners can choose **Diagnostics** on a bot or bound credential. Select **Check Telegram** for a read-only check. **Test delivery** requires a destination and separate confirmation. It can notify the chat and trigger a real callback. Verify the consumer’s acknowledgement independently. Relay checks use an owner-approved one-time exchange.
+
+Use **Rotate → Set overlap** to keep the previous credential usable for 1–10,080 minutes after redemption. Both versions share permissions, quotas, callback access and message ownership. The default rotation cuts over at redemption. For a leak, use **Revoke**. For containment across a bot, a credential or the entire service, open **Lockdown** on its detail page or in **Settings**. Starting lockdown cancels affected queued sends permanently. Ending it leaves independent restrictions in place and never replays cancelled work.
+
 ## Button callbacks
 
 Owners can open **Callbacks** on an active bot after they [stop existing pollers](./intake.md). Enable delivery separately for each credential and bot. A token-only relay has one shared destination. The [button guide](./buttons.md) explains click permissions, expiry, single use, polling and webhook delivery.
@@ -55,3 +77,5 @@ Owners may subscribe to **Daily**, **Weekly** or **Alerts** independently for th
 Alerts use a 15-minute window. Five denials, three rate limits, three failures or one unknown delivery trigger a summary. Incident notices have a 15-minute cooldown. Denials before identification contribute only anonymous counts held in memory by minute. They reset on restart. Review **Activity** and the sanitized server logs for details.
 
 A separate daily reminder lists active credentials expiring within 72 hours. The controller records each scheduled notice before sending it. A crash or a Telegram outage can mean a missed notice. The service never automatically repeats a notice whose delivery might have succeeded.
+
+Use **Notifications** to set **Severity**, categories and **Quiet hours**. Enter UTC hours such as `22-7`. Equal values disable quiet hours. Enabled critical disconnection and backup alerts bypass quiet hours. Category and subscription choices still apply. Daily and weekly usage reports are independent of alert preferences.

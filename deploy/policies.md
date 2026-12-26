@@ -4,6 +4,18 @@ An owner can open a bot or credential in the private controller and choose **Per
 
 A request must pass the rules on both the bot and its credential. A token-only relay uses the bot rules alone. Existing grants keep their previous behavior until an owner adds a restriction. The existing allowlist and method checks still apply.
 
+## Start with a preset
+
+Under **Permissions → Presets**, choose **Text notifications** for identity and text, **Notifications + media** to include photos, documents and albums, **Interactive messages** for text, edits, polling and callback answers, or **Template-only messages** for named text templates. **Custom permissions** keeps the draft intact. See the [exact method lists](./controller-design.md#policy-and-simulation). Built-ins preserve existing content constraints. Template-only also sets the allowed names. Buttons need independent intake, delivery and clicker settings.
+
+Choose **Apply to draft** after comparing the additions, removals and retained limits. The draft still needs **Review changes → Confirm**. For a shared key, inspect every binding with **Next ›** before confirming. **Why these permissions?** identifies which policy blocks a method and shows each source’s limits. **Compare changes** on an existing grant shows its previous settings.
+
+**Save as preset** stores a named version of methods, rate, topics, upload, template-name and other content limits. It omits destination lists, template bodies, bot bindings, networks and expiry. Reusing the name creates a revision after comparison. Choose **Saved presets →** a name **→ History** to inspect and apply an older version. Grants keep their approved snapshots when a preset changes.
+
+## Restrict networks
+
+Open **Networks** on the bot or credential. **Add network** accepts an IPv4 or IPv6 host or CIDR range. Confirm the before and after lists. Every enabled list must match. **Test IP access** checks both levels for the selected binding without sending. For multi-bot credentials, use **Next bot**. Removing the last range blocks every address. **Disable** removes that level’s restriction. Changing a network affects the next decision, including open polls and queued work.
+
 ## Content rules
 
 | Control | Effect |
@@ -55,4 +67,4 @@ Under **Credentials**, open a credential and choose **Simulate**. Select a bound
 
 Choose a method. For methods that need parameters, send a sample JSON object using synthetic content. Keep all credentials and real notification content out of chat. The controller checks the current binding, status, expiry, destination, ownership for edits, content rules and the cost of an album against the full quota. It explains denials privately.
 
-The simulator sends no notification, records no gateway activity and consumes no quota. It cannot test binary uploads, remaining rate-window capacity, Telegram connectivity or the sending bot's actual permissions in a chat.
+The simulator sends no notification, records no gateway activity and consumes no quota. It cannot test binary uploads, remaining rate-window capacity, network admission, Telegram connectivity or the sending bot's actual permissions in a chat. Use **Networks → Test IP access** separately to check an address.

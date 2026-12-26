@@ -104,7 +104,7 @@ Explain that an album consumes one unit per item. Distinguish a method denied by
 
 A **member** is a person who manages the gateway. A **consumer** is an application using a credential. Removing a member and revoking consumer access are separate actions. Make both effects explicit.
 
-Today, [roles come from environment variables](./deploy/controller.md#assign-roles) and changes require a restart. The proposed **Members** area should let owners add a Telegram user with the native picker or numeric ID, inspect the selected identity, assign Owner, Operator or Viewer, scope operators to bots, suspend or remove members and review administrative activity.
+[Deployment roles](./deploy/controller.md#assign-roles) require a restart. The **Members** area lets owners add a Telegram user with the native picker or numeric ID, inspect the selected identity, assign Owner, Operator or Viewer, scope operators to bots, suspend or remove members and review administrative activity.
 
 - Preserve a deployment-configured bootstrap owner for recovery. Prevent removing or demoting the last effective owner, including concurrent changes.
 - Apply changes immediately to open sessions, pending actions and new requests. Reject stale callbacks. Record actor, target, change and outcome.
@@ -124,24 +124,26 @@ Today, [roles come from environment variables](./deploy/controller.md#assign-rol
 
 Only state a cause that the gateway can verify. When the cause is uncertain, show the observed outcome and the next diagnostic step. Keep tokens, raw errors and private message content out of the copy.
 
-## Decisions to resolve in the specification
+## Decisions in the specification
 
-1. How should existing environment-defined owners, operators and viewers coexist with editable SQLite membership? Define migration, precedence, recovery and rollback.
-2. Which draft fields survive restart, how long do they last, and which steps require fresh consent? Separate this lifetime from the active menu timeout.
-3. Which enrollment or approval actions must commit before later setup steps? Explain partial completion and cleanup.
-4. Which exact permissions does each preset grant? Decide how to display inherited limits, multiple bot bindings and conflicts.
-5. How should Telegram alerts group repeated failures? Define the scope of the Home counters before exposing them to limited roles.
+1. [Deployment roles take precedence](./deploy/controller.md#assign-roles). Startup retires conflicting SQLite assignments and retains an immutable bootstrap owner.
+2. [Unsaved drafts](./deploy/controller-design.md#rules-on-every-screen) last only for the current five-minute menu. A restart requires fresh confirmation.
+3. [Guided setup](./deploy/controller-design.md#guided-setup) saves approval, bot policy and consumer access separately. A credential becomes usable only on redemption.
+4. [Preset rules](./deploy/controller-design.md#policy-and-simulation) are copied into an editable draft. Review each binding independently.
+5. [Alerts](./deploy/controller.md#reports-and-alerts) group repeated incidents for 15 minutes. Home counts visible requests since midnight UTC.
 
 ## Acceptance checklist for the implementation
 
-- [ ] Rehearse each setup branch from an empty account through approval, destination choice and a restricted credential. Cover missing capabilities, rejected registration, expired exchange, cancellation and resume.
-- [ ] Verify that a single verified private pairing command opens a working keyboard. Exercise Settings → Back, refresh, pagination and expired controls. Preserve the [pilot regression test](./tests/controller.test.ts).
-- [ ] Check owner, operator, viewer, unknown user, group chat and removed member behavior. Prove that bot scope applies to list counts, detail screens, service calls and audit views.
-- [ ] Test simultaneous last-owner changes, active-session invalidation, restart and bootstrap recovery.
-- [ ] Verify preset previews against real authorization decisions. Test restrictive parent policies, expired credentials, no destinations and multi-bot relay bindings.
-- [ ] Check that destructive changes show the affected resources and require confirmation. Verify stale confirmations fail safely.
-- [ ] Scan Telegram replies, callback data, logs, traces and stored drafts for synthetic secret canaries. Preserve intended one-use code presentation.
-- [ ] Run the offline checks in [AGENTS.md](./AGENTS.md). Record outcomes and any unverified native Telegram behavior separately.
+The [offline evidence](./deploy/controller-design.md#acceptance-evidence) uses synthetic credentials and a local Telegram double. Native Telegram interaction on these new screens remains unverified.
+
+- [x] Rehearse each setup branch from an empty account through approval, destination choice and a restricted credential. Cover missing capabilities, rejected registration, expired exchange, cancellation and resume.
+- [x] Verify that a single verified private pairing command opens a working keyboard. Exercise Settings → Back, refresh, pagination and expired controls. Preserve the [pilot regression test](./tests/controller.test.ts).
+- [x] Check owner, operator, viewer, unknown user, group chat and removed member behavior. Prove that bot scope applies to list counts, detail screens, service calls and audit views.
+- [x] Reject changes to the deployment owner. Race changes to an editable owner and verify active-session invalidation, restart and bootstrap recovery.
+- [x] Verify preset previews against real authorization decisions. Test restrictive parent policies, expired credentials, no destinations and multi-bot relay bindings.
+- [x] Check that destructive changes show the affected resources and require confirmation. Verify stale confirmations fail safely.
+- [x] Scan Telegram replies, callback data, logs, traces and stored drafts for synthetic secret canaries. Preserve intended one-use code presentation.
+- [x] Run the offline checks in [AGENTS.md](./AGENTS.md). Record outcomes and any unverified native Telegram behavior separately.
 
 ## Code map
 
