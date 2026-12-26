@@ -8,6 +8,7 @@ import {
   type CredentialRecord, type HistoryQuery, type Snapshot,
 } from "../src/services/contracts.ts"
 import { actor as admin, rejects, run, secret } from "./registry.fixture.ts"
+import { fixture as httpFixture, fixtureTokens } from "./http.fixture.ts"
 
 const robot = { id: 700, is_bot: true as const, first_name: "Controller", username: "controller_bot" }
 const user = (id: number) => ({ id, first_name: "Test", is_bot: false })
@@ -157,6 +158,22 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
   return { ...data, bot, poll, views, calls, last, send, press, lookup, choose }
 })
 
+test("malformed callback coordinates are declined before the menu parser", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    yield* t.send("/start")
+    const original = t.lookup("Managed bots")
+    for (const [index, value] of [[2, "tampered"], [1, "x"], [1, "-1"], [2, "0junk"], [1, "ff"]] as const) {
+      const parts = original.split("/")
+      parts[index] = value
+      yield* t.press(parts.join("/"))
+      expect(t.calls.at(-1)).toBe("answerCallbackQuery")
+      expect(t.views.length).toBe(1)
+    }
+    yield* t.press(original)
+    expect(t.views.length).toBe(2)
+  }).pipe(Effect.scoped)))
+
 test("rejects group, unauthorized, replayed, cross-admin, stale and expired input", () =>
   Effect.runPromise(Effect.gen(function* () {
     const t = yield* harness()
@@ -172,7 +189,9 @@ test("rejects group, unauthorized, replayed, cross-admin, stale and expired inpu
     yield* t.press(confirmation, 77)
     yield* t.press(confirmation, 43)
     yield* t.press(confirmation, Number(admin), 999)
-    yield* t.press(confirmation.replace(/\/[^/]+\/h/, "/tampered/h"))
+    const altered = confirmation.split("/")
+    altered[3] = "tampered"
+    yield* t.press(altered.join("/"))
     expect(t.changes.length).toBe(0)
     yield* t.press(confirmation)
     yield* t.press(confirmation)
@@ -426,3 +445,116 @@ test("relay replacement requires approval and an explicit key rebind through the
     yield* t.choose("Confirm")
     yield* registry.authenticate({ token: replacement, key }, "getMe")
   }).pipe(Effect.scoped)))
+
+test("controller actions govern the next request through the live HTTP and SQLite layers", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    const allowed = "-10012345"
+    const codes: string[] = []
+    const exchangeHeader = () => {
+      const code = t.last().reply_markup.inline_keyboard[0]?.[0]?.copy_text?.text
+      if (!code) throw new Error("Missing exchange button")
+      codes.push(code)
+      return { authorization: "Bearer " + code }
+    }
+    const claim = Effect.fnUntraced(function* () {
+      const headers = exchangeHeader()
+      const response = yield* fx.call("/exchange/credentials", { method: "POST", headers })
+      expect(response.status).toBe(200)
+      expect(response.headers.get("cache-control")).toBe("no-store")
+      const data = yield* Effect.promise(() => response.json() as Promise<{ result: { token: string } }>)
+      expect((yield* fx.call("/exchange/credentials", { method: "POST", headers })).status).toBe(401)
+      return secret(data.result.token)
+    })
+    const send = Effect.fnUntraced(function* (token: ReturnType<typeof secret>, expected: number, chatId = allowed) {
+      const before = fx.upstream.calls
+      const response = yield* fx.call("/bot" + Redacted.value(token) + "/sendMessage", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, text: "PRIVATE_CONTROLLER_FIXTURE" }),
+      })
+      expect(response.status).toBe(expected)
+      expect(fx.upstream.calls - before).toBe(expected === 200 ? 1 : 0)
+      if (expected === 200) {
+        expect(fx.upstream.lastId).toBe("103")
+        expect(fx.upstream.lastMethod).toBe("sendMessage")
+        const result = yield* Effect.promise(() => response.json() as Promise<{ result: { message_id: number } }>)
+        expect(result.result.message_id).toBe(12)
+      }
+      const id = response.headers.get("x-request-id")
+      if (!id) throw new Error("Missing request ID")
+      return id
+    })
+
+    yield* t.send("/start")
+    yield* t.choose("Managed bots")
+    yield* t.choose("Add bot")
+    const enrollment = yield* fx.call("/exchange/bots", {
+      method: "POST",
+      headers: { ...exchangeHeader(), "content-type": "application/json" },
+      body: JSON.stringify({ token: fixtureTokens.managed }),
+    })
+    expect(enrollment.status).toBe(202)
+    expect(fx.upstream.lastMethod).toBe("getMe")
+    yield* t.choose("Review registrations")
+    yield* t.choose("@test_103_bot · pending")
+    yield* t.choose("Approve")
+    yield* t.choose("Confirm")
+    yield* t.choose("@test_103_bot · active")
+    yield* t.choose("Permissions")
+    yield* t.choose("Chat IDs")
+    yield* t.send(allowed)
+    yield* t.choose("Review changes")
+    yield* t.choose("Confirm")
+    yield* t.choose("Home")
+    yield* t.choose("Credentials")
+    yield* t.choose("New virtual token")
+    yield* t.send("Production")
+    yield* t.choose("@test_103_bot")
+    yield* t.choose("Review changes")
+    expect(t.last().text).toContain(allowed)
+    yield* t.choose("Confirm")
+    const first = yield* claim()
+    const sent = yield* send(first, 200)
+    const denied = yield* send(first, 403, "-10012346")
+    yield* t.choose("View credentials")
+    yield* t.choose("Production · active")
+    yield* t.choose("Activity")
+    for (const field of [sent, denied, "accepted · HTTP 200", "denied · HTTP 403"]) {
+      expect(t.last().text).toContain(field)
+    }
+    yield* t.choose("‹ Back")
+    yield* t.choose("Rotate")
+    yield* t.choose("Confirm")
+    yield* send(first, 200)
+    const rotated = yield* claim()
+    yield* send(first, 401)
+    yield* send(rotated, 200)
+    yield* t.choose("View credentials")
+    yield* t.choose("Disable")
+    yield* t.choose("Confirm")
+    yield* send(rotated, 401)
+    yield* t.choose("Enable")
+    yield* t.choose("Confirm")
+    yield* send(rotated, 200)
+    yield* t.choose("Revoke")
+    yield* t.choose("Confirm")
+    yield* send(rotated, 401)
+    yield* t.send("/start")
+    expect(t.last().text).toContain("Active credentials · 0")
+    expect(t.last().text).toContain("Sent today · 4")
+    yield* t.choose("Audit history")
+    for (const field of ["Administrator " + admin, "disable", "enable", "revoke"]) {
+      expect(t.last().text).toContain(field)
+    }
+    expect(fx.upstream.mismatch).toBe(false)
+    expect(fx.upstream.leakedHeader).toBe(false)
+    expect(fx.upstream.calls).toBe(5)
+    const telemetry = JSON.stringify([fx.logs, fx.spans.map((span) => Object.fromEntries(span.attributes))])
+    const chatViews = JSON.stringify(t.views)
+    for (const raw of [fixtureTokens.managed, Redacted.value(first), Redacted.value(rotated), "PRIVATE_CONTROLLER_FIXTURE"]) {
+      expect(telemetry.includes(raw)).toBe(false)
+      expect(chatViews.includes(raw)).toBe(false)
+    }
+    for (const code of codes) expect(telemetry.includes(code)).toBe(false)
+  }))))

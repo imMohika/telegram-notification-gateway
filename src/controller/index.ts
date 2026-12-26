@@ -14,6 +14,17 @@ interface Session {
   copy: Page["code"] | null
 }
 
+// grammY treats menu coordinates as hexadecimal. Validate the whole coordinate
+// and the current button before its parser attempts to index a dynamic row.
+const validCoordinate = Schema.is(Schema.String.check(Schema.isPattern(/^(?:0|[1-9a-f][0-9a-f]?)$/)))
+function currentButton(session: Session, data: string | undefined) {
+  if (!data) return false
+  const [id, row, col, nonce] = data.split("/", 4)
+  if (id !== "ctl" || !validCoordinate(row) || !validCoordinate(col) || !nonce) return false
+  const offset = session.copy === undefined ? 0 : 1
+  return session.rows[parseInt(row, 16) - offset]?.[parseInt(col, 16)]?.nonce === nonce
+}
+
 const ttl = 5 * 60_000
 const outdated = "This menu expired. Open /start again."
 
@@ -48,8 +59,9 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     }
     if (ctx.callbackQuery) {
       const message = ctx.callbackQuery.message
-      if (!message || !message.date || message.from?.id !== ctx.me.id ||
-        message.message_id !== sessions.get(actor)?.messageId) {
+      const active = sessions.get(actor)
+      if (!message || !message.date || message.from?.id !== ctx.me.id || !active ||
+        message.message_id !== active.messageId || !currentButton(active, ctx.callbackQuery.data)) {
         await ctx.answerCallbackQuery({ text: outdated })
         return
       }
