@@ -1,0 +1,217 @@
+import { randomBytes } from "node:crypto"
+import { Menu } from "@grammyjs/menu"
+import { Clock, Effect, Layer, Redacted, Schema } from "effect"
+import { Bot, GrammyError, type Context } from "grammy"
+import { Registry, Settings } from "../services/contracts.ts"
+import { button, Operator, type Button, type Page, type Step } from "./ui.ts"
+import { home } from "./views.ts"
+
+interface Session {
+  messageId: number
+  expires: number
+  rows: (Button & { nonce: string })[][]
+  input: Page["input"]
+  copy: Page["code"] | null
+}
+
+const ttl = 5 * 60_000
+const outdated = "This menu expired. Open /start again."
+
+// Only the latest page is actionable. Buttons carry random capabilities, never
+// commands or target IDs. The registry also checks revisions at mutation time.
+export const wireController = Effect.fn("controller.install")(function* (bot: Bot) {
+  const { admins } = yield* Settings
+  const context = yield* Effect.context<Registry | Settings>()
+  const execute = Effect.runPromiseWith(context)
+  const lifetime = yield* Effect.acquireRelease(
+    Effect.sync(() => new AbortController()),
+    (controller) => Effect.sync(() => controller.abort()),
+  )
+  const run = <A, E>(step: Effect.Effect<A, E, Registry | Settings>) =>
+    execute(step, { signal: lifetime.signal })
+  bot.api.config.use((prev, method, payload, signal) =>
+    prev(method, payload, signal ?? grammySignal(lifetime.signal)))
+  const sessions = new Map<string, Session>()
+
+  bot.use(async (ctx, next) => {
+    const actor = String(ctx.from?.id)
+    if (!admins.has(actor) || ctx.chat?.type !== "private" || ctx.from?.is_bot ||
+      ctx.chat.id !== ctx.from?.id || ctx.businessConnectionId) return
+
+    const session = sessions.get(actor)
+    if (session && session.expires <= await run(Clock.currentTimeMillis)) {
+      sessions.delete(actor)
+      if (session.input && ctx.message?.text && !ctx.message.text.startsWith("/")) {
+        await ctx.reply(outdated)
+        return
+      }
+    }
+    if (ctx.callbackQuery) {
+      const message = ctx.callbackQuery.message
+      if (!message || !message.date || message.from?.id !== ctx.me.id ||
+        message.message_id !== sessions.get(actor)?.messageId) {
+        await ctx.answerCallbackQuery({ text: outdated })
+        return
+      }
+    }
+    await next()
+  })
+
+  const menu = new Menu("ctl", {
+    autoAnswer: false,
+    onMenuOutdated: async (ctx) => { await ctx.answerCallbackQuery({ text: outdated }) },
+  }).dynamic((ctx, range) => {
+    const actor = String(ctx.from?.id)
+    const session = sessions.get(actor)
+    if (!session) return
+    // Keep the same keyboard shape for callback verification. Telegram handles
+    // copy_text on the client. No copy operation ever reaches a callback.
+    if (session.copy !== undefined) {
+      range.copyText("Copy one-time code", session.copy ? Redacted.value(session.copy) : "Expired").row()
+    }
+    for (const row of session.rows) {
+      for (const item of row) {
+        range.text({ text: item.text, payload: item.nonce }, async (callback) => {
+          if (callback.match !== item.nonce || sessions.get(actor) !== session) {
+            await callback.answerCallbackQuery({ text: outdated })
+            return
+          }
+          sessions.delete(actor)
+          await callback.answerCallbackQuery().catch(() => undefined)
+          await render(callback, item.next)
+        })
+      }
+      range.row()
+    }
+  })
+
+  async function render(ctx: Context, step: Step) {
+    const actor = String(ctx.from?.id)
+    const screen = await run(step.pipe(
+      Effect.provideService(Operator, actor),
+      Effect.catchTag("GatewayError", (error) => Effect.gen(function* () {
+        yield* Effect.logWarning("Controller action declined").pipe(Effect.annotateLogs({ reason: error.kind }))
+        return {
+          text: error.kind === "Unavailable"
+            ? "Storage is unavailable. Check the current state before trying again."
+            : "This action is no longer available. Check the current policy and try again.",
+          rows: [[button("Home", home())]],
+        } satisfies Page
+      })),
+      Effect.withSpan("controller.interaction", { attributes: { updateId: ctx.update.update_id } }),
+    ))
+    const state: Session = {
+      messageId: 0,
+      expires: await run(Clock.currentTimeMillis) + ttl,
+      rows: screen.rows.map((row) => row.map((entry) => ({
+        ...entry, nonce: randomBytes(16).toString("base64url"),
+      }))),
+      input: "input" in screen ? screen.input : undefined,
+      copy: "code" in screen ? screen.code : undefined,
+    }
+    sessions.set(actor, state)
+    const options = { reply_markup: menu, link_preview_options: { is_disabled: true } }
+    const text = state.copy ? screen.text + "\n\n" + Redacted.value(state.copy) : screen.text
+    try {
+      if (ctx.callbackQuery?.message) {
+        await ctx.editMessageText(text, options)
+        state.messageId = ctx.callbackQuery.message.message_id
+      } else {
+        const message = await ctx.reply(text, { ...options, protect_content: true })
+        state.messageId = message.message_id
+      }
+    } finally {
+      if (state.copy) state.copy = null
+      // A prompt that failed to render must not consume the next chat message.
+      if (!state.messageId && sessions.get(actor) === state) sessions.delete(actor)
+    }
+  }
+
+  bot.use(menu)
+  bot.command(["start", "cancel"], async (ctx) => {
+    sessions.delete(String(ctx.from?.id))
+    await render(ctx, home())
+  })
+  bot.on("message:text", async (ctx) => {
+    const actor = String(ctx.from.id)
+    const state = sessions.get(actor)
+    if (!state?.input) return
+    sessions.delete(actor)
+    await render(ctx, state.input(ctx.message.text.trim()))
+  })
+  bot.on("callback_query", async (ctx) => {
+    await ctx.answerCallbackQuery({ text: outdated })
+  })
+  return bot
+})
+
+class ControllerFailure extends Schema.TaggedError<ControllerFailure>()("ControllerFailure", {
+  waitSeconds: Schema.Number,
+  conflict: Schema.Boolean,
+}) {}
+
+// The Node build of grammY declares the abort-controller polyfill type, but
+// accepts a native signal at runtime and only uses its standard abort event.
+type GrammySignal = NonNullable<Parameters<Bot["api"]["getMe"]>[0]>
+const grammySignal = (signal: AbortSignal) => signal as unknown as GrammySignal
+const validDelay = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 })))
+
+function call<A>(request: (signal: GrammySignal) => Promise<A>) {
+  return Effect.tryPromise({
+    try: (signal) => request(grammySignal(signal)),
+    catch: (error) => {
+      const delay = error instanceof GrammyError ? error.parameters.retry_after : undefined
+      return new ControllerFailure({
+        waitSeconds: validDelay(delay) ? delay : 5,
+        conflict: error instanceof GrammyError && error.error_code === 409,
+      })
+    },
+  })
+}
+
+// Let the Effect scope own the only poll loop. Interrupting it cancels the current
+// getUpdates call. A Telegram outage must never tear down the gateway's HTTP layer.
+export const pollController = Effect.fn("controller.poll")(function* (bot: Bot) {
+  const retry = (error: ControllerFailure) => Effect.gen(function* () {
+    yield* Effect.logWarning(error.conflict
+      ? "Controller polling conflict. Check for an existing webhook or another poller."
+      : "Controller polling unavailable").pipe(
+      Effect.annotateLogs({ retryAfter: error.waitSeconds }),
+    )
+    yield* Effect.sleep(`${error.waitSeconds} seconds`)
+  })
+
+  let offset = 0
+  let ready = false
+  while (true) {
+    if (!ready) {
+      const initialized = yield* call(async (signal) => {
+        bot.botInfo = await bot.api.getMe(signal)
+        return true
+      }).pipe(Effect.catch((error) => retry(error).pipe(Effect.as(false))))
+      if (!initialized) continue
+      ready = true
+      yield* Effect.logInfo("Controller polling started")
+    }
+    const updates = yield* call((signal) => bot.api.getUpdates({
+      offset, timeout: 25, allowed_updates: ["message", "callback_query"],
+    }, signal)).pipe(Effect.catch((error) => retry(error).pipe(Effect.as([]))))
+    for (const update of updates) {
+      yield* call(() => bot.handleUpdate(update)).pipe(
+        Effect.catch(() => Effect.logWarning("Controller update failed").pipe(
+          Effect.annotateLogs({ updateId: update.update_id }),
+        )),
+      )
+      offset = update.update_id + 1
+    }
+  }
+})
+
+export const ControllerLive = Layer.effectDiscard(Effect.gen(function* () {
+  const settings = yield* Settings
+  const controller = new Bot(Redacted.value(settings.controllerToken), {
+    client: { timeoutSeconds: 35, sensitiveLogs: false, baseFetchConfig: { redirect: "error" } },
+  })
+  const bot = yield* wireController(controller)
+  yield* pollController(bot).pipe(Effect.forkScoped)
+}))
