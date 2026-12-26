@@ -22,6 +22,10 @@ export class TelegramDouble {
   lastId = ""
   leakedHeader = false
   upload = ""
+  readonly hooks = new Map<string, { url: string; secret_token: string }>()
+  beforeEdit?: () => Promise<void>
+  lastHandle = ""
+  lastAnswer: { callback_query_id: string; text?: string } | undefined
   mismatch = false
 
   readonly fetch = Object.assign(async (input: unknown, init?: RequestInit) => {
@@ -51,13 +55,32 @@ export class TelegramDouble {
     const decoded = typeof body === "string" ? body
       : body instanceof Uint8Array ? new TextDecoder().decode(body)
       : ""
-    const text = decoded ? JSON.parse(decoded).text : ""
+    const fields = decoded ? JSON.parse(decoded) : {}
+    if (method === "getWebhookInfo") {
+      return Response.json({ ok: true, result: { url: this.hooks.get(this.lastId)?.url ?? "" } })
+    }
+    if (method === "setWebhook") {
+      this.hooks.set(this.lastId, { url: fields.url, secret_token: fields.secret_token })
+      return Response.json({ ok: true, result: true })
+    }
+    if (method === "deleteWebhook") {
+      this.hooks.delete(this.lastId)
+      return Response.json({ ok: true, result: true })
+    }
+    if (method === "answerCallbackQuery") {
+      this.lastAnswer = fields
+      return Response.json({ ok: true, result: true })
+    }
+    if (method?.startsWith("edit")) await this.beforeEdit?.()
+    const text = fields.text ?? ""
+    const markup = fields.reply_markup
+    this.lastHandle = markup?.inline_keyboard?.[0]?.[0]?.callback_data ?? ""
     if (text === "throttle") return Response.json({
       ok: false, error_code: 429, description: "Too Many Requests", parameters: { retry_after: 9 },
     }, { status: 429 })
     if (text === "drop") throw new Error("private upstream transport failure")
     const message = {
-      date: 1700000000, message_id: 12, text, from: who,
+      date: 1700000000, message_id: 12, text, from: who, reply_markup: markup,
       chat: { id: Number(testChat), type: "supergroup", title: "Test" },
     }
     return Response.json({ ok: true, result: method === "sendMediaGroup" ? [message, message] : message })

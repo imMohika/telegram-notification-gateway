@@ -20,6 +20,7 @@ const Row = Schema.Struct({
   botId: Schema.String,
   credentialId: Schema.NullOr(Schema.String),
   async: Schema.Literals([0, 1]),
+  inactive: Schema.Literals([0, 1]),
   state: Schema.Literals(["queued", "sending", "delivered", "rejected", "failed", "unknown"]),
   attempts: Schema.Int,
   deadline: Schema.Int,
@@ -32,6 +33,7 @@ export type Completion = {
   state: "delivered" | "rejected" | "failed" | "unknown"
   status: number
   retrySeconds?: number
+  inactive?: boolean
 }
 
 export class Delivery extends Context.Service<Delivery, {
@@ -43,12 +45,12 @@ export class Delivery extends Context.Service<Delivery, {
   prune: Result<void>
 }>()("gateway/Delivery") {}
 
-function receipt(row: Pick<DeliveryRow, "id" | "state" | "status" | "attempts">) {
+function receipt(row: Pick<DeliveryRow, "id" | "state" | "status" | "attempts" | "inactive">) {
   const pending = row.state === "queued" || row.state === "sending"
   return Response.json({
     ok: true,
     result: { delivery_id: row.id, state: row.state, attempts: row.attempts, status: row.status },
-  }, { status: pending ? 202 : 200 })
+  }, { status: pending ? 202 : 200, headers: row.inactive ? { "X-Gateway-Callbacks": "inactive" } : {} })
 }
 
 export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
@@ -137,7 +139,7 @@ export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
       }
       if (row.ciphertext) {
         entry.outcome = "queued"
-        return receipt({ id: row.id, state: "queued", attempts: 0, status: null })
+        return receipt({ id: row.id, state: "queued", attempts: 0, status: null, inactive: 0 })
       }
       // An interrupted client may disconnect after the send but before the
       // response. The committed reservation fences it even if finalization fails.
@@ -167,7 +169,8 @@ export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
       yield* sql`UPDATE deliveries SET state = 'queued', status = 429, nextAt = ${nextAt}
         WHERE id = ${job.id} AND state = 'sending' AND attempts = ${job.attempts}`
     } else {
-      yield* sql`UPDATE deliveries SET state = ${state}, status = ${status}, ciphertext = NULL, reserved = 0
+      yield* sql`UPDATE deliveries SET state = ${state}, status = ${status}, ciphertext = NULL, reserved = 0,
+          inactive = ${completion.inactive ? 1 : 0}
         WHERE id = ${job.id} AND state = 'sending' AND attempts = ${job.attempts}`
     }
   }, protect)

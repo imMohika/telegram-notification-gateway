@@ -1,5 +1,6 @@
 import { Effect, Layer, Redacted, Schema, Stream } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
+import { canDispatch } from "../inbound/buttons.ts"
 import { validToken } from "../security/vault.ts"
 import { GatewayError, Method, Telegram, type Payload, type Secret } from "../services/contracts.ts"
 import { invalid } from "./json.ts"
@@ -59,7 +60,7 @@ export const TelegramLive = Layer.effect(Telegram, Effect.gen(function* () {
 
   const dispatch = Effect.fn("Telegram.dispatch")(function* (secret: Secret, method: Method, payload: Payload) {
     const token = Redacted.value(secret)
-    if (!validToken(token) || !validMethod(method)) return yield* invalid()
+    if (!validToken(token) || !validMethod(method) || !canDispatch(method, payload)) return yield* invalid()
     yield* Effect.annotateCurrentSpan("telegram.method", method)
     const target = "https://api.telegram.org/bot" + token + "/" + method
     let request = HttpClientRequest.post(target).pipe(HttpClientRequest.acceptJson)
@@ -88,10 +89,12 @@ export const TelegramLive = Layer.effect(Telegram, Effect.gen(function* () {
 
   const send = Effect.fnUntraced(function* (token: Secret, method: Method, payload: Payload) {
     const { bytes, status, json, retryAfter } = yield* dispatch(token, method, payload)
+    if (method === "answerCallbackQuery" && json.ok && json.result !== true) return yield* upstreamError()
     const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" })
     if (retryAfter && /^\d+$/.test(retryAfter)) headers.set("retry-after", retryAfter)
-    // Retain only the identifiers needed to authorize subsequent text edits.
-    const sent = method === "sendMessage" && json.ok
+    // Retain only identifiers needed to bind buttons and authorize edits.
+    const sent = json.ok && (method === "sendMessage" || method === "sendPhoto" || method === "sendDocument" ||
+      method === "editMessageText" || method === "editMessageReplyMarkup")
       ? Schema.decodeUnknownOption(sentMessage)(json.result)
       : undefined
     return Object.assign(new Response(bytes, { status, headers }), {

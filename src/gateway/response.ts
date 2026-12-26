@@ -6,7 +6,7 @@ const descriptions: Record<keyof typeof failures, string> = {
   Forbidden: "Forbidden: operation not permitted",
   NotFound: "Not Found",
   MethodNotAllowed: "Method Not Allowed",
-  Conflict: "Conflict: idempotency key cannot be reused for this request",
+  Conflict: "Conflict: request conflicts with the current state",
   TooLarge: "Request Entity Too Large",
   UnsupportedMedia: "Unsupported Media Type",
   RateLimited: "Too Many Requests",
@@ -37,6 +37,7 @@ export function protectResponse(response: Response, requestId: string) {
     "X-Content-Type-Options": "nosniff",
     "X-Request-Id": requestId,
   })
+  if (response.headers.get("X-Gateway-Callbacks") === "inactive") headers.set("X-Gateway-Callbacks", "inactive")
   const retry = response.headers.get("retry-after")
   if (retry && /^\d+$/.test(retry)) headers.set("Retry-After", retry)
   return new Response(response.body, { status: response.status, headers })

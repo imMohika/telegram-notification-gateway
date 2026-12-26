@@ -17,6 +17,32 @@ const chat = Schema.Union([
 const text = Schema.NonEmptyString.check(Schema.isMaxCodePoints(4096))
 const caption = Schema.String.check(Schema.isMaxCodePoints(1024))
 const flag = optional(Schema.Boolean)
+const unicode = Schema.makeFilter((value: string) => value.isWellFormed())
+const button = Schema.Struct({
+  text: Schema.NonEmptyString.check(unicode, Schema.isMaxCodePoints(64), Schema.makeFilter((s) => s.trim() !== "")),
+  callback_data: Schema.NonEmptyString.check(unicode, Schema.makeFilter((s) => Buffer.byteLength(s) <= 64)),
+})
+export const inlineMarkup = Schema.Struct({
+  inline_keyboard: Schema.Array(Schema.Array(button).check(Schema.isBetweenLength(1, 8))).check(
+    Schema.isMaxLength(100),
+    Schema.makeFilter((rows) => rows.reduce((total, row) => total + row.length, 0) <= 100),
+  ),
+})
+export type InlineMarkup = typeof inlineMarkup.Type
+const keyboard = optional(inlineMarkup.check(Schema.makeFilter((markup) => markup.inline_keyboard.length > 0)))
+const poll = Schema.Struct({
+  offset: Schema.Natural.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  limit: positive.check(Schema.isLessThanOrEqualTo(100)).pipe(Schema.withDecodingDefaultKey(Effect.succeed(100))),
+  timeout: Schema.Natural.check(Schema.isLessThanOrEqualTo(50)).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  allowed_updates: optional(Schema.Array(Schema.Literal("callback_query")).check(Schema.isMaxLength(1))),
+})
+export type PollRequest = Pick<typeof poll.Type, "offset" | "limit" | "timeout">
+const answer = Schema.Struct({
+  callback_query_id: Schema.NonEmptyString.check(Schema.isMaxLength(128), Schema.isPattern(/^[\x21-\x7e]+$/)),
+  text: optional(Schema.String.check(unicode, Schema.isMaxCodePoints(200))),
+  show_alert: flag,
+})
+export type CallbackAnswer = typeof answer.Type
 const parseMode = optional(Schema.String.check(Schema.isPattern(/^(html|markdown(v2)?)$/i)))
 const entity = Schema.Struct({
   type: Schema.NonEmptyString,
@@ -132,17 +158,21 @@ const templateMessage = Schema.Struct({
   message_thread_id: optional(positive),
   disable_notification: flag,
   protect_content: flag,
+  reply_markup: keyboard,
   template: TemplateName,
   variables: optional(Variables),
 })
 
 const schemas = {
   getMe: Schema.Struct({}).check(Schema.makeFilter((fields) => Object.keys(fields).length === 0)),
-  sendMessage: Schema.Union([Schema.Struct({ ...sendOptions, ...formatting }), templateMessage]),
-  sendPhoto: Schema.Struct({ ...sendOptions, ...photoOptions, photo: media }),
-  sendDocument: Schema.Struct({ ...sendOptions, ...documentOptions, document: media }),
+  getUpdates: poll,
+  answerCallbackQuery: answer,
+  sendMessage: Schema.Union([Schema.Struct({ ...sendOptions, ...formatting, reply_markup: keyboard }), templateMessage]),
+  sendPhoto: Schema.Struct({ ...sendOptions, ...photoOptions, photo: media, reply_markup: keyboard }),
+  sendDocument: Schema.Struct({ ...sendOptions, ...documentOptions, document: media, reply_markup: keyboard }),
   sendMediaGroup: Schema.Struct({ ...sendOptions, media: album }),
-  editMessageText: Schema.Struct({ chat_id: chat, message_id: positive, ...formatting }),
+  editMessageText: Schema.Struct({ chat_id: chat, message_id: positive, ...formatting, reply_markup: optional(inlineMarkup) }),
+  editMessageReplyMarkup: Schema.Struct({ chat_id: chat, message_id: positive, reply_markup: optional(inlineMarkup) }),
 } satisfies Record<Method, Schema.Top>
 
 export const decodeFields = (method: Method, fields: Record<string, unknown>) =>

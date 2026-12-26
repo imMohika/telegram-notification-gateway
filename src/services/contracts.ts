@@ -1,8 +1,12 @@
 import { Context, Schema, type Effect, type Redacted } from "effect"
+import type { CallbackAnswer, InlineMarkup, PollRequest } from "../telegram/schema.ts"
 import { PolicyRules, type Inspection } from "./rules.ts"
 
+export const defaultMethods = [
+  "getMe", "sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup",
+] as const
 export const methods = [
-  "getMe", "sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup", "editMessageText",
+  ...defaultMethods, "editMessageText", "editMessageReplyMarkup", "getUpdates", "answerCallbackQuery",
 ] as const
 export const Method = Schema.Literals(methods)
 export type Method = typeof Method.Type
@@ -36,13 +40,16 @@ export class Settings extends Context.Service<Settings, {
 
 export class Vault extends Context.Service<Vault, {
   controllerId: string
-  fingerprint: (purpose: "token" | "relay" | "code" | "delivery" | "ownership", value: Secret) => string
+  fingerprint: (purpose: "token" | "relay" | "code" | "delivery" | "ownership" | "intake-url" | "intake-secret" | "intake-code" | "callback", value: Secret) => string
   generate: (...args: ["code" | "relay"] | ["virtual", telegramId: string]) => Secret
   encrypt: (id: string, value: Secret) => Result<string>
   decrypt: (id: string, ciphertext: string) => Result<Secret>
 }>()("gateway/Vault") {}
 
 export interface Payload {
+  markup?: InlineMarkup
+  poll?: PollRequest
+  answer?: CallbackAnswer
   threadId?: number
   messageId?: number
   inspection?: Inspection

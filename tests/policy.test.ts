@@ -103,6 +103,11 @@ test("template-only grants allow exact variables and strip all gateway fields; r
       { variables: { job: "", host: "", unknown: "y" } }, { variables: { job: "" } },
       { variables: { job: "x".repeat(257), host: "" } }, { variables: { ...variables, "$": "x" } },
     ]) yield* rejects(check(definition, "sendMessage", { ...input, ...extra }, credential), "BadRequest")
+    const keyboard = { inline_keyboard: [[{ text: "free-form text", callback_data: "ack" }]] }
+    const interactive = { ...input, reply_markup: keyboard }
+    yield* rejects(check(definition, "sendMessage", interactive, credential), "Forbidden")
+    const rendered = yield* check(definition, "sendMessage", interactive)
+    expect(JSON.parse(String(rendered.body)).reply_markup).toEqual(keyboard)
     yield* rejects(check(definition, "sendMessage", fields, credential), "Forbidden")
     yield* rejects(check(definition, "sendMessage", { chat_id: -52, template: "secret" }, credential), "Forbidden")
     yield* rejects(check(definition, "sendMessage", { chat_id: -52, template: "missing" }), "Forbidden")

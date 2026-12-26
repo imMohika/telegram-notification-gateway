@@ -29,7 +29,7 @@ const checkError = (request: Request, method: Method, kind: GatewayError["kind"]
 
 test("method names canonicalize only supported Telegram methods", async () => {
   expect(await run(readMethod("sEnDmEdIaGrOuP"))).toBe("sendMediaGroup")
-  for (const name of ["setWebhook", "logOut", "sendMessage/", "%67etMe", "getUpdates", "toString"]) {
+  for (const name of ["setWebhook", "logOut", "sendMessage/", "%67etMe", "deleteWebhook", "toString"]) {
     expect((await run(Effect.flip(readMethod(name)))).kind).toBe("Forbidden")
   }
   await run(Effect.gen(function* () {

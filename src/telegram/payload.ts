@@ -11,12 +11,15 @@ export function readMethod(name: string) {
   return method ? Effect.succeed(method) : Effect.fail(new GatewayError({ kind: "Forbidden" }))
 }
 
-const jsonFields = new Set(["entities", "link_preview_options", "caption_entities", "media", "reply_parameters", "variables"])
+const jsonFields = new Set([
+  "entities", "link_preview_options", "caption_entities", "media", "reply_parameters", "variables",
+  "reply_markup", "allowed_updates",
+])
 const booleanFields = new Set([
   "disable_notification", "disable_web_page_preview", "protect_content", "disable_content_type_detection",
-  "show_caption_above_media", "has_spoiler",
+  "show_caption_above_media", "has_spoiler", "show_alert",
 ])
-const integerFields = new Set(["message_id", "message_thread_id"])
+const integerFields = new Set(["message_id", "message_thread_id", "offset", "limit", "timeout"])
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
 
 function formValue(name: string, value: string) {
@@ -132,6 +135,15 @@ export const preparePayload = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Payload, GatewayError> {
   const input = yield* decodeFields(method, fields)
   if (!validateAttachments(input, files)) return yield* invalid()
+  // The gateway owns the update stream and resolves answer IDs locally.
+  // Neither consumer request is a dispatchable Bot API request.
+  if ("offset" in input) {
+    const { offset, limit, timeout } = input
+    return { chatId: null, units: 0, body: null, poll: { offset, limit, timeout } }
+  }
+  if ("callback_query_id" in input) {
+    return { chatId: null, units: 0, body: null, answer: input, inspection: inspect(input, files) }
+  }
   if (!("chat_id" in input)) return { chatId: null, units: 0, body: null } satisfies Payload
 
   const id = input.chat_id
@@ -142,6 +154,7 @@ export const preparePayload = Effect.fnUntraced(function* (
   const attributes = {
     chatId, units,
     inspection: inspect(input, files),
+    ...("reply_markup" in input ? { markup: input.reply_markup } : {}),
     ...("message_id" in input ? { messageId: input.message_id } : {}),
     ...("message_thread_id" in input ? { threadId: input.message_thread_id } : {}),
   }

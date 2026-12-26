@@ -10,6 +10,7 @@ export interface Submission {
   method: Method
   payload: Payload
   entry: Activity
+  channel: string | null
 }
 
 export type DeliveryId = {
@@ -84,7 +85,7 @@ export const prepare = Effect.fnUntraced(function* (vault: Vault["Service"], inp
   const key = request.headers.get("idempotency-key")
   const prefer = request.headers.get("prefer")?.toLowerCase() ?? null
   if (key === null && prefer === null) return null
-  if (!validKey(key) || method === "getMe") return yield* bad()
+  if (!validKey(key) || method === "getMe" || method === "answerCallbackQuery" || method === "getUpdates") return yield* bad()
   const async = prefer !== null
   const statusOnly = prefer === "status-only"
   if (async && ((prefer !== "respond-async" && !statusOnly) || method !== "sendMessage" ||
@@ -102,7 +103,7 @@ export const prepare = Effect.fnUntraced(function* (vault: Vault["Service"], inp
   const identity = { id: entry.requestId, lookup, digest, botId, credentialId, statusOnly }
   if (!async || statusOnly) return { ...identity, ciphertext: null }
   const ciphertext = yield* vault.encrypt(aad("queued", identity), Redacted.make(JSON.stringify({
-    fingerprint, body: payload.body,
+    fingerprint, body: payload.body, channel: input.channel,
   })))
   return { ...identity, ciphertext }
 })
@@ -110,6 +111,7 @@ export const prepare = Effect.fnUntraced(function* (vault: Vault["Service"], inp
 const Job = Schema.fromJsonString(Schema.Struct({
   fingerprint: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
   body: Schema.String,
+  channel: Schema.optionalKey(Schema.NullOr(Schema.String)),
 }))
 
 export const decodeJob = Effect.fnUntraced(function* (
@@ -123,6 +125,7 @@ const Cached = Schema.fromJsonString(Schema.Struct({
   body: Schema.String,
   status: Schema.Int.check(Schema.isBetween({ minimum: 200, maximum: 599 })),
   retryAfter: Schema.NullOr(Schema.String),
+  inactive: Schema.optionalKey(Schema.Boolean),
 }))
 
 export const encodeResult = Effect.fnUntraced(function* (vault: Vault["Service"], row: DeliveryId, response: Response) {
@@ -131,6 +134,7 @@ export const encodeResult = Effect.fnUntraced(function* (vault: Vault["Service"]
     body: Buffer.from(bytes).toString("base64"),
     status: response.status,
     retryAfter: response.headers.get("retry-after"),
+    inactive: response.headers.get("x-gateway-callbacks") === "inactive",
   })))
 })
 
@@ -138,11 +142,14 @@ export const decodeResult = Effect.fnUntraced(function* (
   vault: Vault["Service"], row: DeliveryId, ciphertext: string,
 ) {
   const secret = yield* vault.decrypt(aad("response", row), ciphertext)
-  const { body, status, retryAfter } = yield* Schema.decodeUnknownEffect(Cached)(Redacted.value(secret)).pipe(
+  const { body, status, retryAfter, inactive } = yield* Schema.decodeUnknownEffect(Cached)(Redacted.value(secret)).pipe(
     Effect.mapError(unavailable),
   )
   return new Response(Buffer.from(body, "base64"), {
-    status, headers: retryAfter ? { "retry-after": retryAfter } : {},
+    status, headers: {
+      ...(retryAfter && { "retry-after": retryAfter }),
+      ...(inactive && { "X-Gateway-Callbacks": "inactive" }),
+    },
   })
 })
 

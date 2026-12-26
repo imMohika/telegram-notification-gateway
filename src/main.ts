@@ -5,8 +5,9 @@ import { ApplicationLive } from "./runtime.ts"
 
 // Never render an arbitrary startup Cause. Driver errors can contain URLs or SQL.
 const main = Layer.launch(ApplicationLive).pipe(
+  Effect.onInterrupt(() => Effect.logInfo("Gateway stopped")),
   Effect.tapCause((cause) => {
-    if (Cause.hasInterruptsOnly(cause)) return Effect.logInfo("Gateway stopped")
+    if (Cause.hasInterruptsOnly(cause)) return Effect.void
     const error = Option.getOrUndefined(Cause.findErrorOption(cause))
     return error instanceof InvalidSetting
       ? Effect.logError("Invalid configuration").pipe(Effect.annotateLogs({ field: error.field }))

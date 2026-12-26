@@ -11,7 +11,7 @@ const allows = (policy: Policy, chatId: string) => policy.destinations === "any"
 export function scopeDenial(bot: Policy, credential: Policy | null, method: Method, chatId?: string | null) {
   if (!bot.methods.includes(method)) return "The bot blocks this method."
   if (credential && !credential.methods.includes(method)) return "The credential blocks this method."
-  if (method === "getMe" || chatId === undefined) return null
+  if (method === "getMe" || method === "getUpdates" || chatId === undefined) return null
   if (!chatId || !allows(bot, chatId)) return "The bot does not allow this destination."
   if (credential && credential.destinations !== "inherit" && !allows(credential, chatId)) {
     return "The credential does not allow this destination."
@@ -67,7 +67,7 @@ export const evaluatePolicy = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Payload, PolicyDenial> {
   const scope = scopeDenial(bot, credential, method, payload.chatId)
   if (scope) return yield* deny(scope)
-  if (method === "getMe") return payload
+  if (method === "getMe" || method === "getUpdates") return payload
   const details = payload.inspection
   if (!details) return yield* deny("Missing validated request details.", "BadRequest")
 
@@ -91,6 +91,10 @@ export const evaluatePolicy = Effect.fnUntraced(function* (
     return yield* deny("This policy blocks links and parse modes that could hide links.")
   }
 
+  // A template-only grant must not smuggle arbitrary visible text in button labels.
+  if (policy.templateNames && payload.markup?.inline_keyboard.length) {
+    return yield* deny("Template-only grants do not permit custom button labels.")
+  }
   const template = details.template
   if (policy.templateNames && (!template || !policy.templateNames.includes(template.name))) {
     return yield* deny("This grant requires an approved sendMessage template.")
@@ -115,6 +119,7 @@ export const evaluatePolicy = Effect.fnUntraced(function* (
       disable_notification: template.disableNotification,
       protect_content: template.protectContent,
       text,
+      reply_markup: payload.markup,
     }),
   }
 })

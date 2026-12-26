@@ -6,7 +6,7 @@ import { TestClock } from "effect/testing"
 import { MigrationLive } from "../src/database/migrations.ts"
 import { VaultLive } from "../src/security/vault.ts"
 import {
-  GatewayError, Registry, Settings, Telegram, methods, type AdminCommand, type BotRecord, type CredentialKind,
+  GatewayError, Registry, Settings, Telegram, defaultMethods, type AdminCommand, type BotRecord, type CredentialKind,
   type Mode, type Policy, type Secret, type Target,
 } from "../src/services/contracts.ts"
 import { RegistryLive } from "../src/services/registry.ts"
@@ -62,7 +62,7 @@ export const policy: Policy = {
   limit: 30,
   destinations: "inherit",
   chats: [],
-  methods: methods.filter((method) => method !== "editMessageText"),
+  methods: defaultMethods,
 }
 
 export const target = ({ id, revision }: Target) => ({ id, revision })

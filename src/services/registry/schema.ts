@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { CredentialLabel, GatewayError, Method, Policy, failures, methods } from "../contracts.ts"
+import { CredentialLabel, GatewayError, Method, Policy, failures, defaultMethods } from "../contracts.ts"
 import type { SqlError } from "effect/sql/SqlError"
 
 export const invalid = () => new GatewayError({ kind: "BadRequest" })
@@ -14,7 +14,7 @@ export const protect = <A>(effect: Effect.Effect<A, GatewayError | SqlError | Sc
 const Positive = Schema.Int.check(Schema.isGreaterThan(0))
 export const PolicyJson = Schema.fromJsonString(Policy)
 export const initialPolicy: Policy = {
-  methods: methods.filter((method) => method !== "editMessageText"),
+  methods: defaultMethods,
   destinations: "allowlist",
   chats: [],
   limit: 120,

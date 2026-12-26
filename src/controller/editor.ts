@@ -70,7 +70,7 @@ function methodPicker(editor: Editor, draft: Draft): Step {
     })
     rows.push([back(edit(editor, draft))])
     return {
-      text: "Allowed methods\n\nClients may need getMe to start. Edit only your own text messages from the last 30 days. Use numeric chat IDs.",
+      text: "Allowed methods\n\nClients may need getMe to start. Edits require ownership and a numeric chat ID. Enable callback delivery separately.",
       rows,
     }
   })
@@ -116,7 +116,7 @@ const review = Effect.fn("controller.review")(function* (editor: Editor, draft: 
     `Effective access for @${bot.username} (${index + 1} of ${refs.length})`,
     describe(effective),
     draft.op !== "botPolicy" && `Expires · ${timestamp(draft.expiresAt)}`,
-    effective.methods.includes("editMessageText") && "Edit only your own text messages from the last 30 days. Use numeric chat IDs.",
+    effective.methods.some((m) => m.startsWith("edit")) && "Edits require ownership from the last 30 days and numeric chat IDs.",
     effective.destinations === "any" && "This policy permits every destination the bot can reach.",
     "Confirming applies the draft to all selected bots. Existing access may expand.",
   ].filter(Boolean)

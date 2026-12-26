@@ -79,6 +79,7 @@ export const botOperations = (
   const review = Effect.fnUntraced(function* (actor: string, target: Target, approve: boolean) {
     const candidate = yield* db.takeCandidate(target)
     if (!approve) return yield* audit(actor, "deny", candidate.id)
+    if (candidate.telegramId === vault.controllerId) return yield* unauthorized()
 
     const now = yield* Clock.currentTimeMillis
     if (candidate.replaceId && candidate.replaceRevision !== null) {
@@ -121,6 +122,7 @@ export const botOperations = (
       case "activate":
       case "suspend": {
         const status = command.op === "activate" ? "active" : "disabled"
+        if (status === "active" && current.telegramId === vault.controllerId) return yield* unauthorized()
         if (current.status === status) return yield* invalid()
         yield* sql`UPDATE bots SET status = ${status}, revision = revision + 1,
           updatedAt = ${now} WHERE id = ${id}`

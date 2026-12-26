@@ -1,4 +1,5 @@
 import { Effect, Redacted, Schema } from "effect"
+import { Channels } from "../inbound/channels.ts"
 import { BotToken, validToken } from "../security/vault.ts"
 import { GatewayError, Registry, type Auth, type Secret } from "../services/contracts.ts"
 import { Limits } from "../services/limits.ts"
@@ -52,6 +53,10 @@ export const exchange = Effect.fnUntraced(function* (request: Request, url: URL)
   yield* limits.exchange
   const code = yield* bearer(request.headers)
   if (!code) return yield* unauthorized()
+  if (url.pathname === "/exchange/webhooks") {
+    const key = yield* (yield* Channels).exchange(code, yield* readJson(request))
+    return Response.json({ ok: true, result: { signing_key: Redacted.value(key) } })
+  }
   if (url.pathname === "/exchange/bots") return yield* enroll(request, code)
   if (Number(request.headers.get("content-length")) > 0 || request.headers.has("transfer-encoding")) {
     return yield* bad()

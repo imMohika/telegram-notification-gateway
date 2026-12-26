@@ -5,6 +5,8 @@ import { registryMigration } from "./registry-migration.ts"
 import { activityMigration } from "./activity-migration.ts"
 import { deliveryMigration } from "./delivery-migration.ts"
 import { operationsMigration } from "./operations-migration.ts"
+import { intakeMigration } from "./intake-migration.ts"
+import { callbackMigration } from "./callback-migration.ts"
 
 export const MigrationLive = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -17,6 +19,8 @@ export const MigrationLive = Layer.effectDiscard(
         "0002_activity": activityMigration,
         "0003_delivery": deliveryMigration,
         "0004_operations": operationsMigration,
+        "0005_intake": intakeMigration,
+        "0006_callbacks": callbackMigration,
       }),
     })
   }),

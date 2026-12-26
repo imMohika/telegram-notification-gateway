@@ -95,6 +95,10 @@ export const credentialOperations = (db: Records, vault: Vault["Service"], excha
       yield* sql`UPDATE credentials SET policy = ${JSON.stringify(command.policy)},
         expiresAt = ${command.expiresAt}, updatedAt = ${now}, revision = revision + 1 WHERE id = ${id}`
       yield* bind(id, bots)
+      for (const detached of current.botIds.filter((botId) => !bots.some((bot) => bot.id === botId))) {
+        yield* sql`DELETE FROM callback_channels WHERE botId = ${detached} AND owner = ${id}`
+        yield* sql`DELETE FROM callback_codes WHERE botId = ${detached} AND owner = ${id}`
+      }
     } else {
       const status = { enable: "active", disable: "disabled", revoke: "revoked" }[command.op]
       if (current.status === status) return yield* invalid()

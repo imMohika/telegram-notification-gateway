@@ -7,6 +7,10 @@ import { SettingsLive } from "./config.ts"
 import { ControllerLive } from "./controller/index.ts"
 import { MigrationLive } from "./database/migrations.ts"
 import { GatewayLive } from "./gateway/http.ts"
+import { ChannelsLive } from "./inbound/channels.ts"
+import { Inbox, InboxLive } from "./inbound/inbox.ts"
+import { IntakeLive } from "./inbound/intake.ts"
+import { PushLive, PushWorkerLive } from "./inbound/push.ts"
 import { SafeTracingLive } from "./security/tracing.ts"
 import { VaultLive } from "./security/vault.ts"
 import { Registry, Settings } from "./services/contracts.ts"
@@ -35,8 +39,9 @@ const MaintenanceLive = Layer.effectDiscard(Effect.gen(function* () {
   const registry = yield* Registry
   yield* registry.ready()
   yield* clearAbandonedUploads
-  yield* registry.prune()
-  yield* registry.prune().pipe(
+  const cleanup = Effect.andThen(registry.prune(), (yield* Inbox).prune)
+  yield* cleanup
+  yield* cleanup.pipe(
     Effect.catch(() => Effect.logError("Scheduled gateway cleanup failed")),
     Effect.schedule(Schedule.spaced("15 minutes")),
     Effect.forkScoped,
@@ -45,7 +50,8 @@ const MaintenanceLive = Layer.effectDiscard(Effect.gen(function* () {
 
 // Build the database, outbound adapter and rate windows once for both interfaces.
 export const ServicesLive = MaintenanceLive.pipe(
-  Layer.provideMerge([RegistryLive, DeliveryLive, MessageOwnershipLive, ReportsLive]),
+  Layer.provideMerge([InboxLive, ChannelsLive, IntakeLive]),
+  Layer.provideMerge([PushLive, RegistryLive, DeliveryLive, MessageOwnershipLive, ReportsLive]),
   Layer.provideMerge([StorageLive, VaultLive, LimitsLive, TelegramLive]),
   Layer.provideMerge([BunServices.layer, FetchHttpClient.layer]),
 )
@@ -64,7 +70,7 @@ const ListenerLive = Layer.unwrap(Effect.gen(function* () {
 
 export const HttpLive = GatewayLive.pipe(Layer.provideMerge(ListenerLive))
 
-export const ApplicationLive = Layer.mergeAll(HttpLive, ControllerLive, DeliveryWorkerLive, NoticesLive).pipe(
+export const ApplicationLive = Layer.mergeAll(HttpLive, ControllerLive, DeliveryWorkerLive, PushWorkerLive, NoticesLive).pipe(
   Layer.provide(ServicesLive),
   Layer.provide(SettingsLive),
   Layer.provide(SafeTracingLive),

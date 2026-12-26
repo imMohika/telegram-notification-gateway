@@ -12,6 +12,9 @@ const examples: Record<Method, string> = {
   sendPhoto: '{"chat_id":-100123,"photo":"file_id"}',
   sendDocument: '{"chat_id":-100123,"document":"file_id"}',
   sendMediaGroup: '{"chat_id":-100123,"media":[{"type":"photo","media":"a"},{"type":"photo","media":"b"}]}',
+  getUpdates: '{"limit":10}',
+  answerCallbackQuery: '{"callback_query_id":"example"}',
+  editMessageReplyMarkup: '{"chat_id":-100123,"message_id":42}',
   editMessageText: '{"chat_id":-100123,"message_id":42,"text":"Test"}',
 }
 
@@ -44,13 +47,15 @@ const simulate = Effect.fn("controller.simulate")(function* (
     Effect.catch(() => Effect.succeed(null)),
   )
   if (!parsed) return "Invalid request · Check the JSON, parameter names, types and required fields."
+  if (method === "answerCallbackQuery") return "Method allowed. A pending click owned by this caller is required."
+  if (method === "getUpdates") return "Method allowed. Only a configured polling inbox can return clicks."
   const denied = scopeDenial(bot.policy, grant, method, parsed.chatId)
   if (denied) return "Denied · " + denied
-  if (method === "editMessageText") {
+  if (method === "editMessageText" || method === "editMessageReplyMarkup") {
     if (!parsed.messageId || !parsed.chatId || parsed.chatId.startsWith("@")) return "Denied · Use a numeric chat ID."
     const ownership = yield* Effect.serviceOption(MessageOwnership)
     if (Option.isNone(ownership)) return "Cannot verify message ownership."
-    const result = yield* Effect.result(ownership.value.check({ credentialId, botId }, parsed.chatId, parsed.messageId))
+    const result = yield* Effect.result(ownership.value.check({ credentialId, botId }, parsed.chatId, parsed.messageId, method))
     if (Result.isFailure(result)) return result.failure.kind === "Forbidden"
       ? "Denied · This credential has no current ownership record for that message."
       : "Cannot verify message ownership."
@@ -63,6 +68,7 @@ const simulate = Effect.fn("controller.simulate")(function* (
   if (parsed.units > Math.min(bot.policy.limit, grant?.limit ?? Infinity)) {
     return "Denied · The album costs more than the entire per-minute allowance."
   }
+  if (parsed.markup?.inline_keyboard.length) return "Method allowed. A configured callback destination is required."
   return "Allowed by the current policy. Live rate windows and Telegram permissions still apply."
 })
 

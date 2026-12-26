@@ -1,8 +1,9 @@
 import { Clock, Effect } from "effect"
 import {
-  GatewayError, methods, Registry, Settings, type AdminCommand, type CredentialKind, type HistoryQuery, type Mode,
+  GatewayError, defaultMethods, Registry, Settings, type AdminCommand, type CredentialKind, type HistoryQuery, type Mode,
 } from "../services/contracts.ts"
 import { permits, roleFor } from "../services/roles.ts"
+import { intakeMenu, deliveryMenu } from "./callbacks.ts"
 import { bindings, edit } from "./editor.ts"
 import { reports } from "./reports.ts"
 import { simulateRelay, simulator } from "./simulator.ts"
@@ -154,13 +155,14 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string): Rend
       change("Replace token", "Request a replacement for this identity? A second approval is required after verification.",
         { op: "enroll", mode: bot.mode, replace: ref }, list),
     ])
+    if (owner && bot.status === "active") rows.push([button("Callbacks", intakeMenu(bot, self))])
     const actions: Button[] = []
     if (bot.status === "active" && permits(role, "suspend")) {
       actions.push(change("Suspend", "Block sends for all callers?", { op: "suspend", target: ref }))
     } else if (owner && bot.status === "disabled") {
       actions.push(change("Reactivate", `Restore access under this policy?\n\n${describe(bot.policy)}`, { op: "activate", target: ref }))
     }
-    if (owner) actions.push(change("Retire", "Retire this bot permanently and remove access?", { op: "retire", target: ref }, list))
+    if (owner) actions.push(change("Retire", "Retire this bot permanently and remove access? Disconnect callbacks first to remove the Telegram webhook.", { op: "retire", target: ref }, list))
     if (actions.length) rows.push(actions)
   }
   rows.push([back(list), button("Home", home())])
@@ -192,7 +194,7 @@ function issue(kind: CredentialKind): Step {
       return bindings({ name: label, kind, cancel, save: (cmd) => apply(cmd, cancel) }, {
         op: "issue", kind, label, bots: [], expiresAt: null,
         policy: {
-          methods: methods.filter((method) => method !== "editMessageText"),
+          methods: defaultMethods,
           destinations: "inherit", chats: [], limit: 30,
         },
       })
@@ -224,6 +226,7 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
   const role = yield* currentRole
   if (role === "operator" && item.status === "active") rows.push([change("Disable", "Pause this credential?", "disable")])
   if (role === "owner" && item.status !== "revoked") {
+    if (bot && enabled) rows.push([button("Callback delivery", deliveryMenu(bot, id, credentialDetail(id, index)))])
     rows.push([button("Permissions", edit({ name, kind: item.kind, cancel: self, save: (cmd) => apply(cmd, self) },
       { op: "credentialPolicy", target: target(item), policy: item.policy, bots: refs.map(target), expiresAt: item.expiresAt }))])
     rows.push([

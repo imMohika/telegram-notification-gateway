@@ -87,7 +87,7 @@ export const ReportsLive = Layer.effect(Reports, Effect.gen(function* () {
   const totals = Effect.fnUntraced(function* (start: number, end: number) {
     const [row] = yield* sql`SELECT
       count(*) FILTER (WHERE outcome = 'accepted' AND method LIKE 'send%') AS sends,
-      count(*) FILTER (WHERE outcome = 'accepted' AND method = 'editMessageText') AS edits,
+      count(*) FILTER (WHERE outcome = 'accepted' AND method IN ('editMessageText', 'editMessageReplyMarkup')) AS edits,
       count(*) FILTER (WHERE outcome = 'unknown') AS uncertain,
       count(*) FILTER (WHERE outcome IN ('rejected', 'failed') AND status <> 429) AS failures,
       count(*) FILTER (WHERE outcome = 'denied' AND status <> 429) AS denied,
