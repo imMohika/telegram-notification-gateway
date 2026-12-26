@@ -5,7 +5,10 @@
   "description": "A Telegram Bot API gateway for allowlisted relays and delegated notifications.",
   "type": "module",
   "packageManager": "bun@1.4.3",
+  "bin": { "tng": "./src/cli/main.ts" },
   "scripts": {
+    "tng": "bun src/cli/main.ts",
+    "build:cli": "bun build --compile src/cli/main.ts --outfile dist/tng",
     "start": "bun src/main.ts",
     "dev": "bun --watch src/main.ts",
     "typecheck": "tsc --noEmit",
