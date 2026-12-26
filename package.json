@@ -6,8 +6,11 @@
   "type": "module",
   "packageManager": "bun@1.4.3",
   "scripts": {
+    "start": "bun src/main.ts",
+    "dev": "bun --watch src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "test:python": "bun tests/python-sdk.ts",
     "check": "bun run typecheck && bun run test"
   },
   "dependencies": {
