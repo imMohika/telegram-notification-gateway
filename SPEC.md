@@ -1,8 +1,8 @@
 # Telegram Notification Gateway specification
 
-**Release target** — v1 · **Status** — Approved product scope, pre-implementation
+**Release target** — v1 · **Status** — Implemented and verified locally. Live pilot pending.
 
-This document defines the intended behavior. [CHECKLIST.md](./CHECKLIST.md) tracks delivery. Examples use synthetic placeholders. Values marked **proposed** are implementation defaults that can change without altering the three client contracts.
+This document defines the intended behavior. [CHECKLIST.md](./CHECKLIST.md) tracks delivery. Examples use synthetic placeholders. The [operator guide](./deploy/README.md) covers deployment and recovery. The [README](./README.md) includes setup and SDK examples.
 
 ## 1. Executive summary
 
@@ -118,7 +118,7 @@ An enabled method still needs policy approval. Keep an explicit, tested paramete
 - Intersect the gateway's supported methods with the bot and credential grants. A credential can inherit bot restrictions or narrow them. Removing the last permitted destination from a restricted policy blocks every send.
 - Use explicit destination modes. `allowlist` starts empty and denies every destination until configured. `any` requires a deliberate admin action. A credential's `inherit` uses its bot's policy. Show effective access before activation.
 - Enforce independent limits per bot and per credential, plus a per-chat send limit. Use one atomic reservation across the applicable counters. A media group consumes one send unit per item. Count `getMe` against request limits only. Do not charge denied requests to a credential's send quota.
-- Return a local 429 with the number of whole seconds the caller must wait, rounded up. Telegram can also apply [its own limits](https://core.telegram.org/bots/faq#how-do-i-avoid-hitting-limits). A local limit never guarantees Telegram acceptance.
+- Return a local 429 with the number of whole seconds the caller must wait, rounded up. If an album alone exceeds the entire quota, return 403. Waiting cannot make that request admissible. Telegram can also apply [its own limits](https://core.telegram.org/bots/faq#how-do-i-avoid-hitting-limits). A local limit never guarantees Telegram acceptance.
 
 #### Responses and failures
 
@@ -167,7 +167,7 @@ Require a private chat and an allowlisted numeric user ID for every command, tex
 
 #### Secret enrollment and issuance
 
-**Proposed handoff** — Use two small HTTPS endpoints for secret transfer. All management decisions stay inside Telegram. No browser or web panel is required.
+Use two HTTPS endpoints for secret transfer. All management decisions stay inside Telegram. No browser or web panel is required.
 
 1. The administrator selects Add bot and a mode. The controller issues a short-lived, single-use enrollment code bound to that action. The administrator passes it privately to the bot owner when necessary.
 2. The owner sends `POST /exchange/bots` with `Authorization: Bearer <code>` and JSON `{"token":"<real-token>"}`. Authenticate the code and validate the entire token before constructing a URL. Require a decimal bot ID, a colon and a nonempty URL-safe secret. Reject separators, query or fragment delimiters, percent escapes, control characters and surrounding whitespace. Use `getMe` once to verify the bot and reject the controller's identity. This controlled enrollment check is the only pre-approval Telegram lookup.
@@ -242,17 +242,19 @@ Use Docker Compose with the gateway and Caddy. Mount a persistent local data vol
 
 Run migrations before accepting requests. Provide process liveness and storage readiness at `/health/live` and `/health/ready` on the internal network. Report polling failures separately. A transient controller outage must leave existing gateway permissions in force. Stop accepting work on shutdown, stop polling, drain bounded in-flight requests and release scoped resources.
 
-**Proposed starting values** — Tune these per deployment. They are local safeguards, independent of Telegram's quotas.
+**Initial operating limits** — Administrators can tune the bot and credential limits. The other safeguards are fixed in this version. Telegram applies its own quotas.
 
 | Setting | Initial value |
 | --- | --- |
 | Exchange code lifetime / pending registration lifetime | 5 minutes / 15 minutes |
 | Request body size | 1 MiB for non-multipart / 64 MiB total for multipart |
+| Upload capacity | 4 concurrent uploads, 40 parts per request |
+| Exchange admission | 60 attempts per minute across the process |
 | Upstream deadline | 15 seconds for text and identity, 90 seconds for media |
 | Local limits | 120 requests per minute per bot, 30 per credential, 20 send units per minute per chat |
 | Activity / audit retention | 30 days / 90 days |
 
-Use process-local rolling windows for v1. Reset counters on restart and document that limitation. Expiry, revocation, permissions and audit records must persist. Bound the number of simultaneous uploads and prune expired exchanges, abandoned temporary files and old activity.
+Log anonymous failures using sanitized metadata only. Persist authenticated request activity in SQLite. Use process-local rolling windows for v1. Reset counters on restart and document that limitation. Expiry, revocation, permissions and audit records must persist. Bound the number of simultaneous uploads and prune expired exchanges, abandoned temporary files and old activity.
 
 ## 5. Risks and roadmap
 
@@ -265,4 +267,4 @@ Use process-local rolling windows for v1. Reset counters on restart and document
 | SDK assumptions or adapter upgrades break compatibility | Run both SDK suites against the same local double. Upgrade pinned Effect packages together. |
 | SQLite volume or key loss | Test restart, migration, restore and invalid key handling. Fail closed when authorization state is unavailable. |
 
-Build the text-only path with a local Telegram double first. Add the controller and media handling before exposing a deployment. Validate the complete compatibility and privacy matrix before a private pilot. Scope future features separately. The [implementation checklist](./CHECKLIST.md) contains the release gates.
+The local suites cover gateway routing, controller actions, media, persistence and both client SDKs. Verify actual Telegram delivery with a private pilot before opening access. Scope future features separately. The [implementation checklist](./CHECKLIST.md) contains the release gates.

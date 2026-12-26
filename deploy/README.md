@@ -21,6 +21,8 @@ Expect a healthy gateway and HTTP 200 internally. Both `/health/live` and `/heal
 
 ## Operation and recovery
 
+Use `docker compose stop caddy` to stop public traffic first. Use `docker compose stop gateway` to stop polling and drain active requests. The process waits up to 30 seconds. Compose allows it 40 seconds to exit. Treat interrupted sends as uncertain. Run `docker compose up -d` to start both services again. Never run `docker compose down -v` against data you intend to keep.
+
 - Use `docker compose logs gateway` and the request ID for diagnostics. Paths contain credentials. Caddy discards its runtime log, including reverse proxy errors. Do not enable access logs, debug dumps or request capture in another proxy. Keep Docker access restricted. Full Compose configuration and container inspection can reveal secret environment values.
 - Preserve all named volumes across updates. After a verified backup, run `docker compose up -d --build` to deploy. Recheck readiness. Restarting resets rate windows. Caddy persists its TLS state in its own volumes.
 - Revoke an exposed key through the controller immediately. If a real bot token leaks, replace it at Telegram. Register the replacement in the controller. Review relay bindings. Rotating a gateway key alone leaves a real bot token usable elsewhere.
