@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:
 import { Effect, Layer, Redacted, Schema } from "effect"
 import { GatewayError, Settings, Vault, type Secret } from "../services/contracts.ts"
 
-export const BotToken = Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,18}:[A-Za-z0-9_-]{1,128}$/))
+export const BotToken = Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,15}:[A-Za-z0-9_-]{1,128}$/))
 export const validToken = Schema.is(BotToken)
 
 const unavailable = () => new GatewayError({ kind: "Unavailable" })
