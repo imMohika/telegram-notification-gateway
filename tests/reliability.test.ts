@@ -148,3 +148,38 @@ test("internal metrics require a separate bearer secret and have bounded labels"
     expect(body).not.toContain("/unknown")
     expect(fx.logs.join("").includes(bearer)).toBeFalse()
   }).pipe(Effect.scoped)))
+
+test("overlap shares quotas and policies while async receipts and dispatch stay tied to the submitted version", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const fx = yield* fixture
+    const { virtual } = yield* provision(fx)
+    const sql = Context.get(fx.context, SqlClient.SqlClient)
+    const { registry } = fx
+    const state = yield* registry.snapshot()
+    const grant = state.credentials.find((row) => row.kind === "virtual")!
+    const bot = state.bots.find((bot) => bot.id === grant.botIds[0])!
+    const enqueue = (value: string, key: string, prefer = "respond-async") => fx.call("/bot" + value + "/sendMessage", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": key, prefer },
+      body: JSON.stringify({ chat_id: "-10012345", text: "scheduled" }),
+    })
+    expect((yield* enqueue(virtual, "early")).status).toBe(202)
+    expect((yield* enqueue(virtual, "late")).status).toBe(202)
+    const code = yield* registry.admin(actor, { op: "rotate", target: target(grant), overlapMinutes: 3 })
+    const next = Redacted.value(yield* registry.claim(code!))
+    expect((yield* enqueue(next, "early", "status-only")).status).toBe(404)
+    const tick = processDelivery.pipe(Effect.provideContext(fx.context))
+    expect(yield* tick).toBeTrue()
+    const current = (yield* registry.snapshot()).credentials.find((row) => row.id === grant.id)!
+    yield* registry.admin(actor, {
+      op: "credentialPolicy", target: target(current), bots: [target(bot)],
+      policy: { ...grant.policy, limit: 1 }, expiresAt: null,
+    })
+    const calls = fx.upstream.calls
+    for (const token of [virtual, next]) expect((yield* fx.call("/bot" + token + "/getMe")).status).toBe(429)
+    yield* sql`UPDATE credentials SET previousUntil = 0 WHERE id = ${grant.id}`
+    expect(yield* tick).toBeTrue()
+    expect(yield* sql`SELECT state, status FROM deliveries ORDER BY rowid`).toEqual([
+      { state: "delivered", status: 200 }, { state: "failed", status: 401 },
+    ])
+    expect(fx.upstream.calls).toBe(calls)
+  }).pipe(Effect.scoped)))
