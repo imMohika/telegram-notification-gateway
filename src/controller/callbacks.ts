@@ -156,3 +156,23 @@ export const deliveryMenu = Effect.fn("controller.callbackDelivery")(function* (
     rows,
   }
 })
+
+// Show the saved routing separately from a draft's proposed methods. No
+// outbound calls or callback configuration changes occur during a review.
+export const callbackSummary = Effect.fn("controller.callbackSummary")(function* (
+  bot: BotRecord, credentialId?: string,
+) {
+  const { intake, channels } = yield* owner
+  const state = yield* intake.status(bot.id)
+  if (!state.enabled) return state.pending ? "Callback intake · Setup incomplete" : "Callback intake · Off"
+  if (!credentialId && (bot.mode !== "relay" || bot.relayAuth !== "token_only")) {
+    return "Callback intake · On. Review delivery and permitted clickers on each credential."
+  }
+  const destination = yield* channels.status({ botId: bot.id, credentialId: credentialId ?? null })
+  if (!destination.mode || !destination.rules) return "Callback intake · On. Delivery · Off"
+  return [
+    "Callback intake · On. Delivery · " + (destination.mode === "poll" ? "Long polling" : "Signed webhook"),
+    "Allowed clickers · " + (destination.rules.users?.join(", ") ?? "Any Telegram user"),
+    "Polling needs getUpdates. Custom answers need answerCallbackQuery. Editing buttons needs editMessageReplyMarkup.",
+  ].join("\n")
+}, Effect.orElseSucceed(() => "Callback status unavailable. Check callback setup separately."))

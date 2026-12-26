@@ -3,9 +3,11 @@ import {
   GatewayError, defaultMethods, Registry, Settings, type AdminCommand, type BotRecord, type CredentialKind, type HistoryQuery, type Mode,
 } from "../services/contracts.ts"
 import { permits } from "../services/roles.ts"
-import { intakeMenu, deliveryMenu } from "./callbacks.ts"
+import { callbackSummary, intakeMenu, deliveryMenu } from "./callbacks.ts"
+import { diagnostics } from "./diagnostics.ts"
 import { bindings, edit, sources } from "./editor.ts"
 import { examples, requestExample } from "./examples.ts"
+import { incidents } from "./incidents.ts"
 import { members } from "./members.ts"
 import { networks } from "./networks.ts"
 import { lockdown, rotateCredential } from "./reliability.ts"
@@ -262,6 +264,7 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string, page 
     if (owner && bot.status === "active") {
       const noChats = bot.policy.destinations === "allowlist" && !bot.policy.chats.length
       if (noChats) lines.push("No destinations. Choose a destination before sending.")
+      lines.push(yield* callbackSummary(bot))
       rows.push([button("Continue setup", noChats ? setupPolicy(id) : consumerAccess(id))])
     }
     rows.push([button(`Credentials · ${count}`, credentialList(id, 0, self)), button("Activity", activity({ botId: id }, 0, self))])
@@ -271,7 +274,9 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string, page 
       change("Replace token", "Request a replacement for this identity? A second approval is required after verification.",
         { op: "enroll", mode: bot.mode, replace: ref }, list),
     ])
-    if (owner && bot.status === "active") rows.push([button("Callbacks", intakeMenu(bot, self))])
+    if (owner && bot.status === "active") rows.push([
+      button("Callbacks", intakeMenu(bot, self)), button("Diagnostics", diagnostics(bot, null, self)),
+    ])
     if (owner) rows.push([button("Networks", networks("bot", ref, self)), button("Lockdown", lockdown("bot", bot.id, self))])
     const actions: Button[] = []
     if (bot.status === "active" && permits(role, "suspend")) {
@@ -336,6 +341,7 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
   const name = `${item.label} · ${item.kind === "relay" ? "Relay key" : "Virtual token"}`
   const enabled = status(item, now) === "active" && bot?.status === "active" &&
     (bot.mode === "managed" || bot.relayAuth === "key_required")
+  const role = yield* currentRole
   const summary = [
     `${name}\nReference · ${item.id}\nStatus · ${status(item, now)}`,
     `Expires · ${timestamp(item.expiresAt)}\nLast used · ${timestamp(item.lastUsed)}`,
@@ -345,6 +351,7 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
       : item.status === "revoked" ? "No bindings." : "No bindings. Rebind this credential to restore access.",
     bot && bot.status !== "active" && "Bot access is currently suspended.",
     bot?.mode === "relay" && bot.relayAuth === "token_only" && "This relay currently accepts bot tokens only.",
+    role === "owner" && bot && enabled && (yield* callbackSummary(bot, id)),
   ].filter(Boolean).join("\n\n")
   const self = credentialDetail(id, index, origin)
   const change = (text: string, question: string, op: "disable" | "enable" | "revoke") =>
@@ -352,10 +359,11 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
       apply({ op, target: target(item) }, self), self))
   const rows = pagination(index, index + 1 < refs.length, (n) => credentialDetail(id, n, origin))
   if (bot) rows.push([button("Why these permissions?", sources(bot, item.policy, self))])
-  const role = yield* currentRole
   if (role === "operator" && item.status === "active") rows.push([change("Disable", "Pause this credential?", "disable")])
   if (role === "owner" && item.status !== "revoked") {
-    if (bot && enabled) rows.push([button("Callback delivery", deliveryMenu(bot, id, self))])
+    if (bot && enabled) rows.push([
+      button("Callback delivery", deliveryMenu(bot, id, self)), button("Diagnostics", diagnostics(bot, id, self)),
+    ])
     rows.push([button("Networks", networks("credential", target(item), self)), button("Lockdown", lockdown("credential", item.id, self))])
     rows.push([button("Permissions", edit({ name, kind: item.kind, cancel: self, save: (cmd) => apply(cmd, self) },
       { op: "credentialPolicy", target: target(item), policy: item.policy, bots: refs.map(target), expiresAt: item.expiresAt }))])
@@ -388,7 +396,11 @@ const activity = Effect.fn("controller.activity")(function* (
     button("Unknown", activity({ ...scope, outcome: "unknown" }, 0, origin)),
   ])
   if (outcome) rows.push([button("All activity", activity(scope, 0, origin))])
-  if ((yield* currentMember).botIds === null) {
+  const member = yield* currentMember
+  if (member.role === "owner") {
+    rows.push([button("Incidents", incidents(scope, here, (filter, origin) => activity(filter, 0, origin)))])
+  }
+  if (member.botIds === null) {
     rows.push([button("Reports", reports(here)), button("Audit history", audits(0, here))])
   }
   const lines = history.slice(0, pageSize).map((item) => {

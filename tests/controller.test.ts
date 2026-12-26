@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { Effect, Fiber, Layer, Logger, Redacted } from "effect"
+import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { Bot } from "grammy"
 import type { ChatShared, ManagedBotCreated, UsersShared } from "grammy/types"
@@ -11,7 +12,7 @@ import {
   type CredentialRecord, type HistoryQuery, type Snapshot,
 } from "../src/services/contracts.ts"
 import { actor as admin, approve, rejects, run, secret, target } from "./registry.fixture.ts"
-import { fixture as httpFixture, fixtureTokens } from "./http.fixture.ts"
+import { fixture as httpFixture, fixtureTokens, provision } from "./http.fixture.ts"
 
 const robot = { id: 700, is_bot: true as const, first_name: "Controller", username: "controller_bot", can_manage_bots: true }
 const user = (id: number) => ({ id, first_name: "Test", is_bot: false })
@@ -204,6 +205,7 @@ test("viewers can inspect and operators can contain incidents without gaining ow
       yield* choose("@managed_bot · active")
       expect(t.buttons()).not.toContain("Replace token")
       expect(t.buttons()).not.toContain("Permissions")
+      expect(t.buttons()).not.toContain("Diagnostics")
       expect(t.buttons()).not.toContain("Retire")
       expect(t.buttons().includes("Suspend")).toBe(actor === 44)
       if (actor === 44) {
@@ -219,6 +221,7 @@ test("viewers can inspect and operators can contain incidents without gaining ow
       expect(t.buttons()).toContain("Simulate")
       expect(t.buttons()).not.toContain("Revoke")
       expect(t.buttons()).not.toContain("Rotate")
+      expect(t.buttons()).not.toContain("Diagnostics")
       expect(t.buttons().includes("Disable")).toBe(actor === 44)
       if (actor === 44) {
         yield* choose("Disable")
@@ -998,4 +1001,107 @@ test("a relay grant requires visiting every binding before confirmation and show
     expect(t.buttons()).toContain("Confirm")
     yield* t.choose("Cancel")
     expect((yield* registry.snapshot()).credentials).toHaveLength(0)
+  }))))
+
+test("owner incident references open scoped activity and a delivery test sends only on explicit confirmation", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    const keys = yield* provision(fx)
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    const { bots, credentials } = yield* fx.registry.snapshot()
+    const managed = bots.find((item) => item.mode === "managed")!
+    const virtual = credentials.find((item) => item.kind === "virtual")!
+    const choose = Effect.fnUntraced(function* (...labels: string[]) {
+      for (const label of labels) yield* t.choose(label)
+    })
+    yield* fx.registry.record({
+      botId: managed.id, credentialId: virtual.id, requestId: "incident-case", at: 1,
+      method: "sendMessage", outcome: "rejected", status: 401, durationMs: 1, category: null,
+    }).pipe(Effect.provideContext(fx.context))
+    yield* t.send("/start")
+    yield* choose("Managed bots", "@test_103_bot · active")
+    expect(t.buttons()).toContain("Diagnostics")
+    yield* choose("Activity", "Incidents")
+    const row = t.buttons().find((label) => label.startsWith("bot disconnected · "))!
+    expect(t.last().text).toContain("@test_103_bot")
+    const id = t.last().text.split("Reference · ")[1]!
+    expect(fx.logs.some((entry) => entry.includes(id))).toBe(true)
+    yield* choose(row, "Activity")
+    expect(t.last().text).toContain("incident-case")
+    yield* choose("‹ Back", "Diagnostics")
+    const before = fx.upstream.calls
+    expect(t.buttons()).not.toContain("Test delivery")
+    yield* t.choose("Choose destination")
+    yield* t.send("-10012345")
+    yield* t.choose("Test delivery")
+    expect(t.last().text).toContain("consumes quota")
+    expect(t.last().text).toContain("SDK")
+    expect(t.last().text).toContain("-10012345")
+    yield* choose("Cancel", "Test delivery")
+    expect(fx.upstream.calls).toBe(before)
+    const confirm = t.lookup("Confirm")
+    yield* t.press(confirm)
+    yield* t.press(confirm)
+    expect(fx.upstream.calls).toBe(before + 1)
+    expect(t.last().text).toContain("Test delivered")
+    expect(JSON.stringify(t.views).includes(keys.virtual)).toBe(false)
+    expect(JSON.stringify(t.views).includes(fixtureTokens.managed)).toBe(false)
+  }))))
+
+test("interactive grants expose intake, delivery and permitted clickers on the binding and review", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    yield* provision(fx)
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    const managed = (yield* fx.registry.snapshot()).bots.find((item) => item.mode === "managed")!
+    yield* fx.registry.admin(admin, {
+      op: "botPolicy", target: target(managed), policy: { ...managed.policy, methods },
+    })
+    const virtual = (yield* fx.registry.snapshot()).credentials.find((item) => item.kind === "virtual")!
+    yield* fx.registry.admin(admin, {
+      op: "credentialPolicy", target: target(virtual), policy: { ...virtual.policy, methods }, expiresAt: null,
+      bots: [{ id: managed.id, revision: managed.revision + 1 }],
+    })
+    const choose = Effect.fnUntraced(function* (...labels: string[]) {
+      for (const label of labels) yield* t.choose(label)
+    })
+    yield* t.send("/start")
+    yield* choose("Managed bots", "@test_103_bot · active", "Callbacks", "Enable callbacks", "Confirm",
+      "‹ Back", "Credentials · 1", "SDK · active")
+    expect(t.buttons()).toContain("Diagnostics")
+    yield* choose("Callback delivery", "Long polling", "Specific user IDs")
+    yield* t.send("803,804")
+    yield* choose("Continue", "Confirm", "‹ Back")
+    expect(t.last().text).toContain("Delivery · Long polling")
+    expect(t.last().text).toContain("Allowed clickers · 803, 804")
+    const before = fx.upstream.calls
+    yield* choose("Permissions", "Review changes")
+    expect(t.last().text).toContain("Allowed clickers · 803, 804")
+    expect(fx.upstream.calls).toBe(before)
+  }))))
+
+test("long network reviews reveal the full change before confirmation and the menu remains usable", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const bot = yield* approve("managed", secret("1901:synthetic"))
+    const registry = yield* Registry
+    const sql = yield* SqlClient.SqlClient
+    const values = Array.from({ length: 64 }, (_, n) =>
+      "2001:0db8:ffff:ffff:ffff:ffff:ffff:" + n.toString(16).padStart(4, "0") + "/128")
+    yield* sql`INSERT INTO networks (scope, id, cidrs) VALUES ('bot', ${bot.id}, ${JSON.stringify(values)})`
+    const t = yield* harness(registry)
+    yield* t.send("/start")
+    yield* t.choose("Managed bots")
+    yield* t.choose("@test_1901 · active")
+    yield* t.choose("Networks")
+    yield* t.choose("Remove network · " + values[0])
+    expect(t.buttons()).not.toContain("Confirm")
+    yield* t.choose("Next part ›")
+    expect(t.last().text).toContain(values.at(-1)!)
+    yield* t.choose("‹ Previous part")
+    yield* t.choose("Next part ›")
+    yield* t.choose("Confirm")
+    expect(t.last().text).toContain("Network policy saved")
+    expect(t.views.every((view) => view.text.length <= 4096)).toBe(true)
+    const [row] = yield* sql<{ cidrs: string }>`SELECT cidrs FROM networks`
+    expect(JSON.parse(row!.cidrs)).toEqual(values.slice(1))
   }))))

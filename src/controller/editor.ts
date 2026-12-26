@@ -6,6 +6,7 @@ import {
 } from "./ui.ts"
 import { restrictions } from "./restrictions.ts"
 import { compare, presets } from "./presets.ts"
+import { callbackSummary } from "./callbacks.ts"
 
 type Grant = Extract<AdminCommand, { op: "issue" | "credentialPolicy" }>
 type Draft = Grant | Extract<AdminCommand, { op: "botPolicy" }>
@@ -147,7 +148,9 @@ const review = Effect.fn("controller.review")(function* (editor: Editor, draft: 
     removed.length && `Removing ${removed.length} bot binding(s) discards their callback destinations and pending events.`,
     effective.destinations === "allowlist" && !effective.chats.length && "No sends are possible without a destination.",
     effective.templateNames?.length === 0 && "No usable templates. This policy blocks every send.",
-    effective.methods.includes("getUpdates") && "Interactive messages also require callback intake, a delivery mode and allowed clickers.",
+    effective.methods.some((m) => m === "getUpdates" || m === "answerCallbackQuery" || m === "editMessageReplyMarkup") &&
+      (draft.op === "issue" ? "After redemption, configure callback intake, delivery and allowed clickers."
+        : yield* callbackSummary(bot, previous?.id)),
     effective.methods.some((m) => m.startsWith("edit")) && "Edits require ownership from the last 30 days and numeric chat IDs.",
     effective.destinations === "any" && "This policy permits every destination the bot can reach.",
     "Confirming applies the draft to all selected bots. Existing access may expand.",
