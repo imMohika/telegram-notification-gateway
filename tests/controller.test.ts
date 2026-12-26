@@ -8,6 +8,7 @@ import { TestClock } from "effect/testing"
 import { Bot } from "grammy"
 import type { ChatShared, ManagedBotCreated, UsersShared, WidgetQuery } from "grammy/types"
 import { showHome } from "../src/pilot/menu.ts"
+import { controllerEntities } from "../src/controller/format.ts"
 import { pollController, wireController } from "../src/controller/index.ts"
 import { roleFor } from "../src/services/roles.ts"
 import {
@@ -89,6 +90,8 @@ function fixture() {
 }
 
 interface View {
+  protect_content?: boolean
+  parse_mode?: string
   message_id: number
   text: string
   entities?: { type: string; language?: string; offset: number; length: number }[]
@@ -113,6 +116,7 @@ function checkClaimCommand(view: View) {
   expect(command.includes(`curl -sS -X POST '${configuration.publicOrigin}/exchange/credentials'`)).toBe(true)
   expect(command.includes('Authorization: Bearer $code')).toBe(true)
   expect(command.includes("TEMPORARY_CODE")).toBe(false)
+  expect(view.reply_markup.inline_keyboard.flat().some((key) => key.text === "Copy command" && key.copy_text?.text === command)).toBe(true)
 }
 
 const harness = Effect.fn("test.controller")(function* (registry?: Registry["Service"]) {
@@ -138,7 +142,7 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
           managed.requested.push((await req.json() as { user_id: number }).user_id)
           return ok(managed.token)
         }
-        if (method === "answerCallbackQuery") return ok(true)
+        if (method === "answerCallbackQuery" || method === "deleteMessage") return ok(true)
         if (method === "sendWidget" || method === "editMessageWidgetData") {
           if (widgets.fail) return Response.json({ ok: false, error_code: 400, description: "Unavailable" })
           const body = await req.json() as View & {
@@ -535,6 +539,70 @@ test("native chat picks are single-use, owner-bound drafts and require a separat
     expect(change.policy.chats).toEqual(["-123", "-1002026"])
   }).pipe(Effect.scoped)))
 
+test("permission picks retain inherited chats and earlier selections through review", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    yield* t.send("/start")
+    for (const label of ["Credentials", "Monitoring · active", "Permissions"]) yield* t.choose(label)
+    for (const chat_id of [-456, -789, -456]) {
+      yield* t.choose("Pick a chat")
+      const request_id = t.last().reply_markup.keyboard![0]![0]!.request_chat!.request_id
+      yield* t.service({ chat_shared: { request_id, chat_id } })
+      expect(t.last().text).toContain("-123, -456")
+    }
+    yield* t.choose("Pick users")
+    const picker = t.last().reply_markup.keyboard![0]![0]!.request_users!
+    expect(picker.user_is_bot).toBe(false)
+    const users = { users_shared: { request_id: picker.request_id, users: [{ user_id: 555 }, { user_id: 777 }] } }
+    const prompt = t.last()
+    yield* t.service(users, 43)
+    yield* t.service({ users_shared: { ...users.users_shared, request_id: 0 } })
+    expect(t.last()).toBe(prompt)
+    yield* t.service(users)
+    yield* t.choose("Chat IDs")
+    yield* t.send("@someone")
+    expect(t.last().text).toContain("Pick users")
+    yield* t.send("555, 888")
+    expect(t.last().text).toContain("-123, -456, -789, 555, 777, 888")
+    yield* t.choose("Remove destination")
+    yield* t.choose("Remove -456")
+    yield* t.choose("Review changes")
+    expect(t.changes).toHaveLength(0)
+    yield* t.choose("Confirm")
+    const cmd = t.changes.at(-1)
+    if (cmd?.op !== "credentialPolicy") throw Error("Expected credential update")
+    expect(cmd.policy.chats).toEqual(["-123", "-789", "555", "777", "888"])
+  }).pipe(Effect.scoped)))
+
+test("destination edits preserve the draft on overflow and require explicit replacement or narrowing", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    yield* t.send("/start")
+    for (const label of ["Managed bots", "@managed_bot · active", "Permissions", "Chat IDs"]) yield* t.choose(label)
+    yield* t.send(Array.from({ length: 100 }, (_, i) => i + 1).join(","))
+    expect(t.last().text).toContain("unchanged")
+    yield* t.choose("‹ Back")
+    expect(t.last().text).toContain("Destinations · -123")
+    yield* t.choose("Chat IDs")
+    yield* t.choose("Replace list")
+    yield* t.send("456")
+    expect(t.last().text).toContain("Destinations · 456")
+    expect(t.last().text).not.toContain("-123")
+    yield* t.choose("Any chat")
+    yield* t.choose("Chat IDs")
+    yield* t.send("-987")
+    yield* t.choose("‹ Back")
+    expect(t.last().text).toContain("Destinations · Any chat")
+    yield* t.choose("Chat IDs")
+    yield* t.send("-987")
+    yield* t.choose("Use selected IDs")
+    expect(t.last().text).toContain("Destinations · -987")
+    yield* t.choose("Remove destination")
+    yield* t.choose("Remove -987")
+    expect(t.last().text).toContain("No destinations")
+    expect(t.changes).toHaveLength(0)
+  }).pipe(Effect.scoped)))
+
 const created = (id: number) => ({
   managed_bot_created: { bot: { id, is_bot: true, first_name: "Fixture", username: "fixture_bot" } },
 })
@@ -698,6 +766,49 @@ test("rejects group, unauthorized, replayed, cross-admin, stale and expired inpu
     yield* t.press(expired)
     expect(t.changes.length).toBe(1)
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))))
+
+test("controller formatting keeps UTF-16 offsets and literal punctuation in labels and IDs", () => {
+  const title = "📬 Build_[west]* · Virtual token"
+  const text = title + "\nReference · id_with-dashes\nFailures · 2   Denied · 3   Unknown · 1\nDestinations · -123, 456"
+  expect(controllerEntities(text).map(({ type, offset, length }) => [type, text.slice(offset, offset + length)])).toEqual([
+    ["bold", title], ["bold", "Reference"], ["code", "id_with-dashes"],
+    ["bold", "Failures"], ["bold", "Denied"], ["bold", "Unknown"],
+    ["bold", "Destinations"], ["code", "-123, 456"],
+  ])
+})
+
+test("controller text stays copyable and styled across protected exchanges", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const t = yield* harness()
+    const spans = (type: string) => {
+      const view = t.last()
+      return view.entities?.filter((e) => e.type === type).map((e) => view.text.slice(e.offset, e.offset + e.length)) ?? []
+    }
+    yield* t.send("/start")
+    expect(t.last().protect_content).not.toBe(true)
+    expect(spans("bold")).toContain("Notification gateway · Online")
+    yield* t.choose("Managed bots")
+    yield* t.choose("@managed_bot · active")
+    expect(t.last().parse_mode).toBeUndefined()
+    expect(spans("code")).toContain("100")
+    expect(spans("bold")).toContain("Status")
+    yield* t.choose("Home")
+    yield* t.choose("Settings")
+    yield* t.choose("Examples")
+    expect(spans("pre").includes(t.copied()!)).toBe(true)
+    yield* t.choose("‹ Back")
+    yield* t.choose("‹ Back")
+    yield* t.choose("Managed bots")
+    const menu = t.last().message_id
+    yield* t.choose("Add bot")
+    const exchange = t.last().message_id
+    expect(exchange).not.toBe(menu)
+    expect(t.last().protect_content).toBe(true)
+    expect(spans("code").includes(t.copied()!)).toBe(true)
+    yield* t.choose("Review registrations")
+    expect(t.last().message_id).not.toBe(exchange)
+    expect(t.last().protect_content).not.toBe(true)
+  }).pipe(Effect.scoped)))
 
 test("enrollment and approval expose only a one-use code and verified identity", () =>
   Effect.runPromise(Effect.gen(function* () {

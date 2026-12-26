@@ -1,4 +1,5 @@
 import { Effect, Layer, Schedule } from "effect"
+import { controllerEntities } from "../controller/format.ts"
 import { Settings, Telegram } from "./contracts.ts"
 import { Reports } from "./reports.ts"
 
@@ -12,7 +13,7 @@ export const sendNotices = Effect.gen(function* () {
     if (!prefs) continue
     if (!prefs[kind === "expiry" ? "alerts" : kind]) continue
     const body = JSON.stringify({
-      chat_id: actor, text, protect_content: true,
+      chat_id: actor, text, entities: controllerEntities(text),
       disable_notification: kind === "daily" || kind === "weekly",
       link_preview_options: { is_disabled: true },
     })

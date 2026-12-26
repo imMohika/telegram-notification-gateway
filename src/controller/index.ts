@@ -6,6 +6,7 @@ import { Reader } from "../services/members.ts"
 import type { Role } from "../services/roles.ts"
 import { resolveSelection, selection } from "./selection.ts"
 import { button, Operator, type Button, type Page, type Step } from "./ui.ts"
+import { controllerEntities } from "./format.ts"
 import { home } from "./views.ts"
 import { opaqueId, widgetHtml, widgetState } from "./widget.ts"
 
@@ -20,6 +21,7 @@ interface Session {
   copy: Page["code"] | null
   miniApp: Page["miniApp"]
   example: Page["example"]
+  command: Page["command"]
   widget: ReturnType<typeof widgetState>
 }
 
@@ -30,7 +32,7 @@ function currentButton(session: Session, data: string | undefined) {
   if (!data) return false
   const [id, row, col, nonce] = data.split("/", 4)
   if (id !== "ctl" || !validCoordinate(row) || !validCoordinate(col) || !nonce) return false
-  const offset = Number(session.copy !== undefined || !!session.example) + Number(!!session.miniApp)
+  const offset = Number(session.copy !== undefined || !!session.example) + Number(!!session.miniApp) + Number(!!session.command)
   return session.rows[parseInt(row, 16) - offset]?.[parseInt(col, 16)]?.nonce === nonce
 }
 
@@ -136,6 +138,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     } else if (session.example) {
       range.copyText("Copy HTTP example", session.example).row()
     }
+    if (session.command) range.copyText("Copy command", session.command).row()
     for (const row of session.rows) {
       for (const item of row) {
         range.text({ text: item.text, payload: item.nonce }, async (callback) => {
@@ -145,14 +148,14 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
           }
           closeSession(actor)
           await callback.answerCallbackQuery().catch(() => undefined)
-          await render(callback, item.next, item.openWidget, session.widget)
+          await render(callback, item.next, item.openWidget, session)
         })
       }
       range.row()
     }
   })
 
-  async function render(ctx: Context, step: Step, widgets = false, previous?: Session["widget"]): Promise<boolean> {
+  async function render(ctx: Context, step: Step, widgets = false, previous?: Session): Promise<boolean> {
     const actor = String(ctx.from?.id)
     const member = await run(registry.member(actor))
     const role = member?.role
@@ -189,7 +192,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
         ],
       }))
     }
-    const available = widgetState(screen, previous?.escape)
+    const available = widgetState(screen, previous?.widget?.escape)
     const widget = widgets ? available : undefined
     const tool = widget ? undefined : screen.tool
     const toolId = crypto.randomUUID()
@@ -216,16 +219,24 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
         text: labels[tool.purpose], url: publicOrigin + "/miniapp/" + tool.purpose + "/" + toolId,
       } : screen.miniApp,
       example: screen.example,
+      command: screen.command && screen.command.length <= 256 ? screen.command : undefined,
     }
     sessions.set(actor, state)
-    const options = {
-      reply_markup: menu,
-      link_preview_options: { is_disabled: true },
-      ...(screen.command && { entities: [{
-        type: "pre" as const, language: "bash", offset: screen.text.length + 2, length: screen.command.length,
-      }] }),
+    const entities = controllerEntities(screen.text, screen.example)
+    let text = screen.text
+    if (screen.command) {
+      entities.push({ type: "pre", language: "bash", offset: text.length + 2, length: screen.command.length })
+      text += "\n\n" + screen.command
     }
-    const text = [screen.text, screen.command, state.copy && Redacted.value(state.copy)].filter(Boolean).join("\n\n")
+    if (state.copy) {
+      const code = Redacted.value(state.copy)
+      entities.push({ type: "code", offset: text.length + 2, length: code.length })
+      text += "\n\n" + code
+    }
+    const options = { reply_markup: menu, link_preview_options: { is_disabled: true }, entities }
+    // Telegram cannot change content protection when editing a message.
+    const protectedText = screen.code !== undefined
+    const wasProtected = previous?.copy !== undefined
     try {
       if (widget) {
         try {
@@ -248,14 +259,15 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
           }), false, previous)
         }
       } else if (state.picker) {
-        const prompt = await ctx.reply(text, { reply_markup: state.picker.keyboard, protect_content: true })
+        const prompt = await ctx.reply(text, { reply_markup: state.picker.keyboard, entities })
         state.messageId = prompt.message_id
-      } else if (ctx.callbackQuery?.message && !previous) {
+      } else if (ctx.callbackQuery?.message && !previous?.widget && wasProtected === protectedText) {
         await ctx.editMessageText(text, options)
         state.messageId = ctx.callbackQuery.message.message_id
       } else {
-        const message = await ctx.reply(text, { ...options, protect_content: true })
+        const message = await ctx.reply(text, { ...options, protect_content: protectedText })
         state.messageId = message.message_id
+        if (wasProtected && ctx.callbackQuery?.message) await ctx.deleteMessage().catch(() => undefined)
       }
       if (tool && sessions.get(actor) === state) {
         registry.toolSessions.set(actor, { tool, id: toolId, expires: state.expires, role, revision: member.revision })
@@ -290,7 +302,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     }, 5_000)
     let result = "expired"
     try {
-      result = await render(ctx, action.next, true, widget) ? "updated" : "chat"
+      result = await render(ctx, action.next, true, active) ? "updated" : "chat"
     } finally {
       clearTimeout(timer)
       if (pending) await answer(result)

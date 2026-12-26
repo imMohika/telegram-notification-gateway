@@ -12,6 +12,8 @@ Open a private chat with the dedicated controller. Send `/start` to see your rol
 
 **‹ Back** inside a draft preserves your edits. **Cancel**, `/cancel`, a new `/start`, timeout or restart loses unsaved edits. Existing Telegram bots and completed gateway actions remain in place. Codes can still work until their deadlines. Check pending submissions and issued credentials before requesting a fresh code. Use **Continue setup** on the saved bot to resume, or **Deny** a pending submission. Retire a saved bot only after checking affected consumers and disconnecting callbacks.
 
+Ordinary controller messages and notices allow copying and forwarding. Treat identifiers and activity as private. Widgets and one-time exchanges stay protected. Use **Copy one-time code** or **Copy command** on the exchange screen. For selectable widget text, switch to **Keyboard view**.
+
 ## Keyboard and widget views
 
 Use **Widget view** on a supported screen or send `/widget` to open Home. The [Telegram widget](https://core.telegram.org/bots/widgets) updates in the same message. Tap **Refresh** to fetch current figures. Tap **Keyboard view** for full details or to continue editing the same draft. If Telegram rejects a widget or an update, the controller restores the keyboard.
@@ -73,12 +75,16 @@ Telegram sends a [creation message](https://core.telegram.org/bots/api#managedbo
 
 ## Choose a destination
 
-1. Open a bot or credential. Choose **Permissions** and **Pick a chat**.
-2. Choose **Group** or **Channel**. Select a destination in [Telegram's picker](https://core.telegram.org/bots/api#keyboardbuttonrequestchat).
-3. Check the numeric ID that Telegram returned. The selection adds one destination to an explicit allowlist. Repeating the selection keeps one copy. Selecting a chat while using **Any chat** or **Inherit chats** switches the draft to an explicit list.
-4. Choose **Review changes**. Check the effective access for each binding. Confirm to apply the draft.
+Open **Permissions** on a bot or credential. Each selection adds destinations to the draft. Selecting an ID again keeps one copy.
 
-The picker cannot grant posting rights to the sending bot. Set those permissions in the destination. Use **Chat IDs** to replace the list manually or add a private user ID. **Cancel selection** returns to the draft unchanged.
+- **Pick a chat** opens Telegram’s group and channel picker. The sending bot needs posting rights.
+- **Pick users** selects up to ten people at once. Telegram supplies numeric IDs. A private username alone cannot identify a destination for the bot. Each person must start the sending bot before receiving messages.
+- **Chat IDs** adds numeric IDs separated by commas or spaces. Choose **Replace list** to start over. Send **clear** to block all destinations.
+- **Remove destination** removes one entry. **Cancel selection** leaves the draft unchanged.
+
+Adding to an inherited list copies the current destinations from the bound bots. Future additions require a new edit. If any bot allows every chat, review the proposed restriction before continuing. The limit is 100 unique IDs. An oversized selection leaves the draft unchanged.
+
+Choose **Review changes**. Check the effective access for each binding. A credential cannot override a bot’s restrictions. Choose **Confirm** to save.
 
 ## Check access and activity
 

@@ -193,6 +193,8 @@ Owners configure one destination per bot and credential. A token-only relay has 
 
 ### Controller experience
 
+Format controller replies and notices with Telegram entities. Allow copying ordinary text. Protect widgets and one-time exchanges, with separate copy buttons for codes and supported commands.
+
 Keep the private keyboard complete. Offer **Widget view** on Home, bot and credential screens, permission drafts, activity, reports and callback screens. `/widget` opens the dashboard directly. **Keyboard view** returns to the current page and draft. Use a standard keyboard when widget delivery or editing fails. The Mini App is optional. Keep the CLI exchange available for secret transfer.
 
 Use private, unshared widgets. Treat widget queries as untrusted navigation and draft input. Bind each choice to the current actor, role, private chat, message and five-minute session. Rotate opaque choices on every update. Never expose credentials, exchange codes, endpoints, templates, message content or arbitrary HTML in widget data. Require a separate keyboard action for persistence, including subscriptions and confirmations.
@@ -208,7 +210,7 @@ A dedicated grammY bot uses [long polling](https://grammy.dev/guide/deployment-t
 | Managed bots | Add, inspect, replace the real token, suspend, reactivate or retire a bot. |
 | Relay allowlist | Review pending registrations, approve or deny, replace a token, change authentication mode and inspect bound keys. |
 | Credentials | Issue a relay key or virtual token, inspect bindings, edit limits and expiry, rotate, disable, re-enable or revoke. |
-| Permissions | Edit methods and allowed chat IDs. Show inherited restrictions and the effective policy. |
+| Permissions | Edit methods. Add groups, channels, private users and numeric IDs without dropping prior selections. Copy finite inherited lists when adding. Require explicit narrowing for unrestricted access. Support individual removal and list replacement. Show inherited restrictions and the effective policy. |
 | Activity and statistics | Filter recent outcomes by bot or credential. Show counts, failures, last use and request IDs. |
 | Reports | Review completed UTC days and weeks. Owners can subscribe to private daily or weekly summaries and incident alerts. |
 | Settings | Review limits and operational status. Keep administrator IDs and deployment secrets outside chat-based configuration. |

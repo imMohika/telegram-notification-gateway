@@ -28,16 +28,86 @@ function stale(editor: Editor): Step {
   })
 }
 
-function changeChats(editor: Editor, draft: Draft): Step {
-  return prompt(
-    "Send up to 100 numeric Telegram chat IDs, separated by spaces or commas. This replaces any inherited list. Send clear to block all sends.",
-    edit(editor, draft),
-    (text) => {
-      const chats = text === "clear" ? [] : text.split(/[\s,]+/)
-      if (!validChats(chats)) return changeChats(editor, draft)
-      return edit(editor, { ...draft, policy: { ...draft.policy, destinations: "allowlist", chats } })
+function setChats(editor: Editor, draft: Draft, chats: readonly string[]): Step {
+  return edit(editor, { ...draft, policy: { ...draft.policy, destinations: "allowlist", chats } })
+}
+
+const addChats = Effect.fn("controller.addChats")(function* (
+  editor: Editor, draft: Draft, additions: readonly string[],
+): Render {
+  const ids = new Set(draft.policy.chats)
+  let unrestricted = draft.policy.destinations === "any"
+  if (draft.op !== "botPolicy" && draft.policy.destinations === "inherit") {
+    const { bots } = yield* Registry.use((registry) => registry.snapshot())
+    for (const ref of draft.bots) {
+      const bot = bots.find((item) => current(item, ref))
+      if (!bot) return yield* stale(editor)
+      if (bot.policy.destinations === "any") unrestricted = true
+      else for (const id of bot.policy.chats) ids.add(id)
+    }
+  }
+  for (const id of additions) ids.add(id)
+  const chats = [...ids]
+  const cancel = edit(editor, draft)
+  if (!validChats(chats)) return {
+    text: "The draft is unchanged. A list can hold up to 100 unique numeric IDs. Remove a destination or use Chat IDs to replace the list.",
+    rows: [[back(cancel)]],
+  }
+  const next = setChats(editor, draft, chats)
+  if (unrestricted) return {
+    text: "This draft currently allows any chat on at least one bot. Restrict it to these IDs?\n\n" + chats.join(", "),
+    rows: [[button("Use selected IDs", next)], [back(cancel)]],
+  }
+  return yield* next
+})
+
+function changeChats(editor: Editor, draft: Draft, replace = false, invalid = false): Step {
+  const cancel = edit(editor, draft)
+  const text = [
+    invalid && "Check the IDs. The draft is unchanged.",
+    replace ? "Replace all destinations in this draft." : "Add destinations to this draft.",
+    "Send up to 100 unique numeric user or chat IDs separated by spaces or commas.",
+    !replace && "For a private @username, use Pick users. Telegram supplies the numeric ID.",
+    draft.policy.chats.length && "Current IDs · " + draft.policy.chats.join(", "),
+    "Send clear to block all destinations in this draft.",
+  ].filter(Boolean).join("\n\n")
+  return Effect.succeed({
+    text,
+    rows: [
+      ...(replace ? [] : [[button("Pick users", pickUsers(editor, draft)), button("Replace list", changeChats(editor, draft, true))]]),
+      [button("Cancel", cancel)],
+    ],
+    input: (value: string) => {
+      if (value === "clear") return setChats(editor, draft, [])
+      const chats = value.split(/[\s,]+/)
+      if (!validChats(chats)) return changeChats(editor, draft, replace, true)
+      return replace ? setChats(editor, draft, chats) : addChats(editor, draft, chats)
     },
-  )
+  })
+}
+
+function pickUsers(editor: Editor, draft: Draft): Step {
+  return Effect.succeed({
+    text: "Choose up to 10 people in Telegram. Their numeric IDs will be added to the draft. Each person must start the sending bot before it can message them.",
+    rows: [],
+    picker: { kind: "users", cancel: edit(editor, draft), add: (ids: string[]) => addChats(editor, draft, ids) },
+  })
+}
+
+function removeChat(editor: Editor, draft: Draft, index = 0): Step {
+  return Effect.sync(() => {
+    const ids = draft.policy.chats
+    const start = index * pageSize
+    return {
+      text: "Remove one destination from the draft. Removing the last one blocks all sends.",
+      rows: [
+        ...ids.slice(start, start + pageSize).map((id) =>
+          [button("Remove " + id, setChats(editor, draft, ids.filter((entry) => entry !== id)))]),
+        ...pagination(index, start + pageSize < ids.length, (page) => removeChat(editor, draft, page)),
+        [back(edit(editor, draft))],
+      ],
+    }
+  })
 }
 
 function choices(title: string, text: string, cancel: Step, options: [string, string][], input: (value: string) => Step): Step {
@@ -141,6 +211,12 @@ const review = Effect.fn("controller.review")(function* (editor: Editor, draft: 
   const rows = pagination(index, index + 1 < refs.length, (n) => review(editor, draft, n))
   const here = review(editor, draft, index)
   if (draft.op !== "botPolicy") rows.push([button("Why these permissions?", sources(bot, draft.policy, here))])
+  if (draft.op !== "botPolicy" && draft.policy.destinations === "allowlist") {
+    rows.push([button("Draft destinations", Effect.succeed({
+      text: "Selected IDs across all bindings\n\n" + (draft.policy.chats.join(", ") || "No destinations"),
+      rows: [[back(here)]],
+    }))])
+  }
   if (original) {
     rows.push([button("Compare changes", Effect.succeed({
       text: [
@@ -160,6 +236,9 @@ const review = Effect.fn("controller.review")(function* (editor: Editor, draft: 
     `Review · ${editor.name}`,
     `Effective access for @${bot.username} (${index + 1} of ${refs.length})`,
     describe(effective),
+    draft.op !== "botPolicy" && draft.policy.destinations === "allowlist" &&
+      draft.policy.chats.some((id) => !effective.chats.includes(id)) &&
+      "This bot blocks some selected destinations. Check the draft list before confirming.",
     draft.op !== "botPolicy" && `Expires · ${timestamp(draft.expiresAt)}`,
     draft.op !== "botPolicy" && `Limits · bot ${bot.policy.limit}, credential ${draft.policy.limit} units/min. Each album item costs one unit.`,
     draft.op === "botPolicy" && `Affected credentials · ${credentials.filter((credential) => credential.botIds.includes(bot.id)).length}`,
@@ -212,6 +291,7 @@ export function edit(editor: Editor, draft: Draft): Step {
       ...(editor.setup === "bot" ? ["Steps 2–3 of 5 · Destinations and permissions\nPosting rights are unverified. Pick a chat or enter numeric IDs, then choose a preset."] : []),
       ...(editor.setup === "consumer" ? ["Step 4 of 5 · Consumer access\nCheck the label, expiry and limits for this application."] : []),
       `Draft · ${editor.name}`, describe(draft.policy),
+      draft.policy.destinations === "inherit" && "Adding destinations copies the current bot lists. Future additions won’t be inherited.",
       "Cancel discards this draft. Saved steps stay in effect.",
     ]
     const rows: Button[][] = [
@@ -222,10 +302,12 @@ export function edit(editor: Editor, draft: Draft): Step {
       [button("Any chat", change({ destinations: "any", chats: [] })), button("Rate limit", changeLimit(editor, draft))],
     ]
     if (draft.policy.chats.length < 100) {
-      rows.push([button("Pick a chat", pickChat(edit(editor, draft), (id) => change({
-        destinations: "allowlist", chats: [...new Set([...draft.policy.chats, id])],
-      })))])
+      rows.unshift([
+        button("Pick a chat", pickChat(edit(editor, draft), (id) => addChats(editor, draft, [id]))),
+        button("Pick users", pickUsers(editor, draft)),
+      ])
     }
+    if (draft.policy.chats.length) rows.splice(1, 0, [button("Remove destination", removeChat(editor, draft))])
     rows.push([button("Content rules", restrictions(draft.policy, draft.op === "botPolicy",
       (policy) => edit(editor, { ...draft, policy })))])
     if (draft.op !== "botPolicy") {

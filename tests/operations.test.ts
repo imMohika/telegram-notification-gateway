@@ -24,7 +24,8 @@ const ops = (messages: string[] = []) => {
       expect(method).toBe("sendMessage")
       expect(payload.chatId).toBe(actor)
       const body = JSON.parse(String(payload.body))
-      expect(body.protect_content).toBeTrue()
+      expect(body.protect_content).not.toBe(true)
+      expect(body.entities[0].type).toBe("bold")
       messages.push(body.text)
       return Response.json({ ok: true, result: {} })
     }),

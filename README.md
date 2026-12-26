@@ -62,7 +62,7 @@ For a new managed bot, owners can also use [Create with Telegram](./deploy/contr
 2. Choose **Relay allowlist** or **Managed bots**. Select **Add bot**. Never paste real bot tokens in chat.
 3. Tap **Connect bot** and enter the token in the Mini App. Choose **Verify bot**. Alternatively, copy the one-time code and run `bun run tng enroll --origin https://telegram.example.com` with your own origin or use the HTTP exchange below.
 4. Select **Review registrations**. Inspect the verified bot username, ID and submission. Approve only the expected bot. Candidates expire after 15 minutes.
-5. Open **Permissions**. Use **Pick a chat** or enter numeric **Chat IDs**. Set methods and limits. Review and confirm the changes. New bots start with an empty destination allowlist.
+5. Open **Permissions**. Use **Pick a chat**, **Pick users** or enter numeric **Chat IDs**. Selections accumulate until you remove or replace them. Set methods and limits. Review and confirm the changes. New bots start with an empty destination allowlist.
 6. A new relay requires a key. Select **Allow token only** and confirm if all holders of the approved bot token should have access without a key.
 
 ### Issue or rotate a credential
