@@ -1105,3 +1105,30 @@ test("long network reviews reveal the full change before confirmation and the me
     const [row] = yield* sql<{ cidrs: string }>`SELECT cidrs FROM networks`
     expect(JSON.parse(row!.cidrs)).toEqual(values.slice(1))
   }))))
+
+test("owner lockdown cancels only after confirmation and the simulator reflects recovery", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    yield* provision(fx)
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    const choose = Effect.fnUntraced(function* (...labels: string[]) {
+      for (const label of labels) yield* t.choose(label)
+    })
+    const before = fx.upstream.calls
+    yield* t.send("/start")
+    yield* choose("Settings", "Lockdown", "Start lockdown", "Cancel")
+    expect((yield* fx.registry.lockdown(admin, "gateway", "")).active).toBe(false)
+    yield* choose("Lockdown", "Start lockdown", "Confirm")
+    expect((yield* fx.registry.lockdown(admin, "gateway", "")).active).toBe(true)
+    const simulate = Effect.fnUntraced(function* () {
+      yield* t.send("/start")
+      yield* choose("Managed bots", "@test_103_bot · active", "Credentials · 1", "SDK · active", "Simulate", "getMe")
+    })
+    yield* simulate()
+    expect(t.last().text.toLowerCase().includes("lockdown is active")).toBe(true)
+    yield* t.send("/start")
+    yield* choose("Settings", "Lockdown", "End lockdown", "Confirm")
+    yield* simulate()
+    expect(t.last().text).toContain("Allowed by the current policy")
+    expect(fx.upstream.calls).toBe(before)
+  }))))
