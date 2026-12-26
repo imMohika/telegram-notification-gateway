@@ -5,6 +5,7 @@ import {
   target, timestamp, validChats, validDays, validNumber, validRate, type Button, type Render, type Step,
 } from "./ui.ts"
 import { restrictions } from "./restrictions.ts"
+import { compare, presets } from "./presets.ts"
 
 type Grant = Extract<AdminCommand, { op: "issue" | "credentialPolicy" }>
 type Draft = Grant | Extract<AdminCommand, { op: "botPolicy" }>
@@ -14,6 +15,7 @@ interface Editor {
   cancel: Step
   save: (command: Draft) => Step
   kind?: CredentialKind
+  setup?: "bot" | "consumer"
 }
 
 const current = (bot: BotRecord, ref: Target) => bot.id === ref.id && bot.revision === ref.revision
@@ -27,7 +29,7 @@ function stale(editor: Editor): Step {
 
 function changeChats(editor: Editor, draft: Draft): Step {
   return prompt(
-    "Send up to 100 numeric Telegram chat IDs, separated by spaces or commas. Send clear to block all sends.",
+    "Send up to 100 numeric Telegram chat IDs, separated by spaces or commas. This replaces any inherited list. Send clear to block all sends.",
     edit(editor, draft),
     (text) => {
       const chats = text === "clear" ? [] : text.split(/[\s,]+/)
@@ -105,17 +107,47 @@ export const bindings = Effect.fn("controller.bindings")(function* (editor: Edit
 })
 
 const review = Effect.fn("controller.review")(function* (editor: Editor, draft: Draft, index = 0): Render {
-  const { bots } = yield* Registry.use((registry) => registry.snapshot())
+  const { bots, credentials } = yield* Registry.use((registry) => registry.snapshot())
   const refs = draft.op === "botPolicy" ? [draft.target] : draft.bots
   const ref = refs[index]
   const bot = ref && bots.find((entry) => current(entry, ref))
-  if (!bot) return yield* stale(editor)
+  if (!bot || refs.some((ref) => !bots.some((entry) => current(entry, ref)))) return yield* stale(editor)
+  const previous = draft.op === "credentialPolicy"
+    ? credentials.find((item) => item.id === draft.target.id && item.revision === draft.target.revision)
+    : undefined
+  if (draft.op === "credentialPolicy" && !previous) return yield* stale(editor)
   const effective = draft.op === "botPolicy" ? draft.policy : effectivePolicy(bot, draft.policy)
+  const original = draft.op === "botPolicy" ? bot.policy : previous?.policy
+  const removed = previous?.botIds.filter((id) => !refs.some((ref) => ref.id === id)) ?? []
+  const rows = pagination(index, index + 1 < refs.length, (n) => review(editor, draft, n))
+  const here = review(editor, draft, index)
+  if (draft.op !== "botPolicy") rows.push([button("Why these permissions?", sources(bot, draft.policy, here))])
+  if (original) {
+    rows.push([button("Compare changes", Effect.succeed({
+      text: [
+        compare(original, draft.policy),
+        original.destinations !== draft.policy.destinations || original.chats.join() !== draft.policy.chats.join()
+          ? "Destination access changes. Check the original and proposed policies." : "Destinations unchanged.",
+        JSON.stringify(original.templates) !== JSON.stringify(draft.policy.templates) &&
+          "Template definitions change for all consumers using them.",
+        previous && draft.op === "credentialPolicy" &&
+          `Expiry · ${timestamp(previous.expiresAt)} → ${timestamp(draft.expiresAt)}`,
+      ].filter(Boolean).join("\n\n"),
+      rows: [[button("Original policy", Effect.succeed({ text: describe(original), rows: [[back(here)]] }))], [back(here)]],
+    }))])
+  }
   const summary = [
+    editor.setup === "consumer" && "Step 5 of 5 · Review and finish",
     `Review · ${editor.name}`,
     `Effective access for @${bot.username} (${index + 1} of ${refs.length})`,
     describe(effective),
     draft.op !== "botPolicy" && `Expires · ${timestamp(draft.expiresAt)}`,
+    draft.op !== "botPolicy" && `Limits · bot ${bot.policy.limit}, credential ${draft.policy.limit} units/min. Each album item costs one unit.`,
+    draft.op === "botPolicy" && `Affected credentials · ${credentials.filter((credential) => credential.botIds.includes(bot.id)).length}`,
+    removed.length && `Removing ${removed.length} bot binding(s) discards their callback destinations and pending events.`,
+    effective.destinations === "allowlist" && !effective.chats.length && "No sends are possible without a destination.",
+    effective.templateNames?.length === 0 && "No usable templates. This policy blocks every send.",
+    effective.methods.includes("getUpdates") && "Interactive messages also require callback intake, a delivery mode and allowed clickers.",
     effective.methods.some((m) => m.startsWith("edit")) && "Edits require ownership from the last 30 days and numeric chat IDs.",
     effective.destinations === "any" && "This policy permits every destination the bot can reach.",
     "Confirming applies the draft to all selected bots. Existing access may expand.",
@@ -123,19 +155,46 @@ const review = Effect.fn("controller.review")(function* (editor: Editor, draft: 
   return {
     text: summary.join("\n\n"),
     rows: [
-      ...pagination(index, index + 1 < refs.length, (n) => review(editor, draft, n)),
-      [button("Confirm", editor.save(draft))],
+      ...rows,
+      ...(index === refs.length - 1 ? [[button("Confirm", editor.save(draft))]] : []),
       [back(edit(editor, draft)), button("Cancel", editor.cancel)],
     ],
   }
 })
 
+export function sources(bot: BotRecord, policy: Policy, cancel: Step): Step {
+  const details = (label: string, rules: Policy) => Effect.succeed({
+    text: label + "\n\n" + describe(rules),
+    rows: [[back(cancel)]],
+  })
+  return Effect.succeed({
+    text: [
+      `Permission sources · @${bot.username}`,
+      ...methods.map((method) => method + " · " + (!bot.policy.methods.includes(method)
+        ? "Blocked by bot" : !policy.methods.includes(method) ? "Blocked by credential" : "Granted by both")),
+      `Bot · ${bot.policy.limit} units/min. Credential · ${policy.limit} units/min. Each chat also has a 20-unit send limit.`,
+      "Both policies must allow the destination and content. Inherited destinations follow the bot. Owners can change each restriction in its Permissions menu.",
+      "Callbacks need intake, delivery and authorized clickers. Check Callback delivery for this binding.",
+    ].join("\n"),
+    rows: [
+      [button("Bot policy", details("Bot policy", bot.policy)), button("Credential policy", details("Credential policy", policy))],
+      [back(cancel)],
+    ],
+  })
+}
+
 export function edit(editor: Editor, draft: Draft): Step {
   return Effect.sync(() => {
     const change = (fields: Partial<Policy>) =>
       edit(editor, { ...draft, policy: { ...draft.policy, ...fields } })
-    const lines = [`Draft · ${editor.name}`, describe(draft.policy)]
+    const lines = [
+      ...(editor.setup === "bot" ? ["Steps 2–3 of 5 · Destinations and permissions\nPosting rights are unverified. Pick a chat or enter numeric IDs, then choose a preset."] : []),
+      ...(editor.setup === "consumer" ? ["Step 4 of 5 · Consumer access\nCheck the label, expiry and limits for this application."] : []),
+      `Draft · ${editor.name}`, describe(draft.policy),
+      "Cancel discards this draft. Saved steps stay in effect.",
+    ]
     const rows: Button[][] = [
+      [button("Presets", presets(draft.policy, (policy) => edit(editor, { ...draft, policy })))],
       [button("Methods", methodPicker(editor, draft)), button("Chat IDs", changeChats(editor, draft))],
       [button("Any chat", change({ destinations: "any", chats: [] })), button("Rate limit", changeLimit(editor, draft))],
     ]
