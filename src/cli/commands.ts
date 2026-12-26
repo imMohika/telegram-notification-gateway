@@ -1,6 +1,8 @@
 import { Config, Console, Effect, FileSystem, Option, Redacted } from "effect"
 import { Command, Flag, Prompt } from "effect/cli"
 import { GatewayClient, codePattern, fail, gatewayOrigin } from "./client.ts"
+import { batch, incident } from "./workflows.ts"
+import { simulateWebhook } from "./simulate.ts"
 import type { Secret } from "../services/contracts.ts"
 
 const readSecret = Effect.fnUntraced(function* (name: string, message: string) {
@@ -75,6 +77,14 @@ const intake = Command.make("intake", { origin }, Effect.fnUntraced(function* (a
   yield* Console.log(enabled ? "Relay callback intake enabled." : "Relay callback intake disabled.")
 })).pipe(Command.withDescription("Apply the controller's relay callback setup or removal code."))
 
+const diagnostics = Command.make("diagnostics", { origin }, Effect.fnUntraced(function* (args) {
+  const base = yield* gatewayOrigin(args.origin)
+  const code = yield* readSecret("TNG_CODE", "One-time relay diagnostics code")
+  const token = yield* readSecret("TNG_BOT_TOKEN", "Approved Telegram bot token")
+  yield* (yield* GatewayClient).diagnostics(base, code, token)
+  yield* Console.log("Relay check completed. Review the result in the private controller.")
+})).pipe(Command.withDescription("Run only the relay check approved in the private controller."))
+
 const webhook = Command.make("webhook", {
   origin, output: output(".env.webhook"),
 }, Effect.fnUntraced(function* (args) {
@@ -97,7 +107,42 @@ const check = Command.make("check", {
   yield* Console.log("Gateway authenticated bot " + id + ". No notification was sent.")
 })).pipe(Command.withDescription("Verify gateway credentials with getMe."))
 
+const workflow = {
+  origin, input: Flag.String("input").pipe(Flag.withDescription("Private JSON configuration file")),
+  state: Flag.String("state").pipe(Flag.withDescription("Durable private SQLite receipt file")),
+  keyed: Flag.Boolean("keyed").pipe(Flag.withDefault(false)),
+}
+const caller = Effect.fnUntraced(function* (args: { origin: string; keyed: boolean }) {
+  const origin = yield* gatewayOrigin(args.origin)
+  const token = yield* readSecret("TELEGRAM_TOKEN", "Relay or virtual bot token")
+  return { origin, token, ...(args.keyed && { key: yield* readSecret("TELEGRAM_RELAY_KEY", "Relay key") }) }
+})
+const report = Effect.fnUntraced(function* (outcomes: readonly string[]) {
+  for (const [i, outcome] of outcomes.entries()) yield* Console.log("Item " + (i + 1) + " · " + outcome)
+  if (outcomes.some((item) => item !== "delivered" && item !== "already delivered")) return yield* fail("Partial")
+})
+const batchCommand = Command.make("batch", workflow, Effect.fnUntraced(function* (args) {
+  yield* report(yield* batch(yield* caller(args), args.input, args.state))
+})).pipe(Command.withDescription("Send a private batch with an independent receipt per destination."))
+const incidentCommand = Command.make("incident", {
+  ...workflow, event: Flag.String("event").pipe(Flag.optional),
+}, Effect.fnUntraced(function* (args) {
+  const event = Option.isSome(args.event) ? {
+    path: args.event.value, key: yield* readSecret("GATEWAY_SIGNING_KEY", "Callback signing key"),
+  } : undefined
+  yield* report([yield* incident(yield* caller(args), args.input, args.state, event)])
+})).pipe(Command.withDescription("Open an incident or edit it after an authorized signed click."))
+const simulation = Command.make("simulate", {
+  port: Flag.Int("port").pipe(Flag.optional),
+}, Effect.fnUntraced(function* ({ port }) {
+  const external = Option.isSome(port) ? {
+    port: port.value, key: yield* readSecret("TNG_SIMULATOR_KEY", "Disposable local test signing key"),
+  } : undefined
+  yield* simulateWebhook(external)
+  yield* Console.log(external ? "Synthetic callback accepted locally." : "Synthetic callback, retry and duplicate verified locally.")
+})).pipe(Command.withDescription("Run a signed synthetic webhook rehearsal on loopback only."))
+
 export const tng = Command.make("tng").pipe(
   Command.withDescription("Telegram Notification Gateway. Secrets use hidden prompts or environment variables."),
-  Command.withSubcommands([enroll, claim, check, intake, webhook]),
+  Command.withSubcommands([enroll, claim, check, intake, diagnostics, webhook, batchCommand, incidentCommand, simulation]),
 )

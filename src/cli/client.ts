@@ -18,6 +18,9 @@ const messages = {
   Lost: "Could not save the issued credential. Check the output file privately. Rotate or revoke if needed.",
   KeyLost: "Could not save the signing key. Check the file privately. If lost, disable delivery and register again.",
   Input: "Missing secret. Use an interactive terminal or supply the documented environment variable.",
+  Workflow: "Invalid workflow input, event or state. Check the private files and configured identity.",
+  Partial: "Some items were not confirmed. Inspect the reported outcomes before retrying.",
+  Inactive: "Notification delivered with inactive buttons. Check callback setup before repairing the keyboard.",
 }
 
 export class ClientError extends Schema.TaggedError<ClientError>()("ClientError", {
@@ -50,16 +53,20 @@ export const gatewayOrigin = Effect.fnUntraced(function* (input: string) {
 })
 
 type ClientResult<T> = Effect.Effect<T, ClientError>
+export interface Caller { origin: string; token: Secret; key?: Secret }
 export class GatewayClient extends Context.Service<GatewayClient, {
   enroll: (origin: string, code: Secret, token: Secret) => ClientResult<void>
   claim: (origin: string, code: Secret) => ClientResult<Secret>
   intake: (origin: string, code: Secret, token: Secret) => ClientResult<boolean>
+  diagnostics: (origin: string, code: Secret, token: Secret) => ClientResult<void>
   webhook: (origin: string, code: Secret, url: Secret) => ClientResult<Secret>
   check: (origin: string, token: Secret, key?: Secret) => ClientResult<number>
+  notify: (caller: Caller, id: string, body: { chat_id: string; text: string; message_id?: number; reply_markup?: object }) =>
+    ClientResult<number>
 }>()("gateway/cli/GatewayClient") {}
 
 type Exchange =
-  | { purpose: "bots" | "intake"; token: Secret }
+  | { purpose: "bots" | "intake" | "diagnostics"; token: Secret }
   | { purpose: "webhooks"; url: Secret }
   | { purpose: "credentials" }
 
@@ -68,8 +75,10 @@ export const GatewayClientLive = Layer.effect(GatewayClient, Effect.gen(function
   const send = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest, status: number) {
     const response = yield* client.execute(request).pipe(Effect.mapError(() => fail("Transport")))
     if (response.status === 429) return yield* fail("Rate")
+    if (response.status === 409 && request.headers["idempotency-key"]) return yield* fail("Transport")
     if (response.status >= 400 && response.status < 500) return yield* fail("Rejected")
     if (response.status !== status) return yield* fail("Transport")
+    if (response.headers["x-gateway-callbacks"] === "inactive") return yield* fail("Inactive")
     let size = 0
     const bytes = yield* response.stream.pipe(
       Stream.tap((part) => (size += part.byteLength) > 65536 ? Effect.fail(fail("InvalidReply")) : Effect.void),
@@ -104,7 +113,8 @@ export const GatewayClientLive = Layer.effect(GatewayClient, Effect.gen(function
       request = HttpClientRequest.bodyJsonUnsafe(request, { url: endpoint })
     }
     // Intake can require two consecutive 15-second Telegram calls.
-    return yield* execute(request, input.purpose === "bots" ? 202 : 200, input.purpose === "intake" ? 35_000 : undefined)
+    return yield* execute(request, input.purpose === "bots" ? 202 : 200,
+      input.purpose === "intake" ? 35_000 : input.purpose === "diagnostics" ? 75_000 : undefined)
   })
   const enroll = Effect.fn("GatewayClient.enroll")(function* (base: string, code: Secret, token: Secret) {
     const result = yield* exchange(base, code, { purpose: "bots", token })
@@ -119,6 +129,12 @@ export const GatewayClientLive = Layer.effect(GatewayClient, Effect.gen(function
     const result = yield* exchange(base, code, { purpose: "intake", token })
     if (!Schema.is(intakeResult)(result)) return yield* fail("InvalidReply")
     return result.result.enabled
+  })
+  const diagnostics = Effect.fn("GatewayClient.diagnostics")(function* (base: string, code: Secret, token: Secret) {
+    const result = yield* exchange(base, code, { purpose: "diagnostics", token })
+    if (!Schema.is(Schema.Struct({ ok: Schema.Literal(true), result: Schema.Literal(true) }))(result)) {
+      return yield* fail("InvalidReply")
+    }
   })
   const webhook = Effect.fn("GatewayClient.webhook")(function* (base: string, code: Secret, url: Secret) {
     const result = yield* exchange(base, code, { purpose: "webhooks", url })
@@ -138,5 +154,28 @@ export const GatewayClientLive = Layer.effect(GatewayClient, Effect.gen(function
     return result.result.id
   })
 
-  return GatewayClient.of({ enroll, claim, intake, webhook, check })
+  const notify: GatewayClient["Service"]["notify"] = Effect.fn("GatewayClient.notify")(function* (
+    { origin, token, key }, id, body,
+  ) {
+    const url = yield* gatewayOrigin(origin)
+    if (!validToken(Redacted.value(token)) || (key && !Schema.is(relayKey)(Redacted.value(key)))) {
+      return yield* fail("Token")
+    }
+    const method = body.message_id ? "editMessageText" : "sendMessage"
+    const request = HttpClientRequest.post(url + "/bot" + Redacted.value(token) + "/" + method).pipe(
+      HttpClientRequest.setHeader("Idempotency-Key", id),
+      HttpClientRequest.bodyJsonUnsafe(body),
+    )
+    const result = yield* execute(key ? HttpClientRequest.bearerToken(request, key) : request, 200)
+    const decoded = yield* Schema.decodeUnknownEffect(Schema.Struct({
+      ok: Schema.Literal(true), result: Schema.Struct({
+        message_id: Schema.Int.check(Schema.isGreaterThan(0)), chat: Schema.Struct({ id: Schema.Int }),
+      }),
+    }))(result).pipe(Effect.mapError(() => fail("InvalidReply")))
+    if (String(decoded.result.chat.id) !== body.chat_id ||
+      (body.message_id && body.message_id !== decoded.result.message_id)) return yield* fail("InvalidReply")
+    return decoded.result.message_id
+  })
+
+  return GatewayClient.of({ enroll, claim, intake, diagnostics, webhook, check, notify })
 }))

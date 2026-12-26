@@ -33,6 +33,7 @@ export class PilotReceiver extends Context.Service<PilotReceiver, {
 
 const decodeExpected = Schema.decodeUnknownEffect(Expected, { onExcessProperty: "error" })
 const decodeClick = Schema.decodeUnknownEffect(Schema.Struct({
+  synthetic: Schema.optionalKey(Schema.Boolean),
   update_id: positive,
   callback_query: Schema.Struct({
     id: Schema.String,
@@ -51,7 +52,7 @@ function slot(key: Secret, { userId, chatId, messageId, action }: ExpectedClick)
   return fingerprint(key, "slot", JSON.stringify([userId, chatId, messageId, action]))
 }
 
-const makeReceiver = Effect.fnUntraced(function* (databasePath: string) {
+const makeReceiver = Effect.fnUntraced(function* (databasePath: string, synthetic: boolean) {
   const sql = yield* SqliteClient.make({ filename: databasePath, busyTimeout: "1 second" })
   // Each run has a private database. Store only keyed fingerprints, never raw
   // event IDs, personal information, button data, signed bodies or signing keys.
@@ -106,7 +107,10 @@ const makeReceiver = Effect.fnUntraced(function* (databasePath: string) {
     const id = verifyPush(Redacted.value(key), headers, bytes, at)
     if (!id) return 401
     const text = yield* Effect.try({ try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes), catch: invalid })
-    const { callback_query: click } = yield* strictJson(text).pipe(Effect.flatMap(decodeClick), Effect.mapError(invalid))
+    const update = yield* strictJson(text).pipe(Effect.flatMap(decodeClick), Effect.mapError(invalid))
+    if (synthetic !== (update.synthetic === true) || synthetic !== id.startsWith("sim_") ||
+      synthetic !== (headers.get("x-gateway-synthetic") === "1")) return 403
+    const click = update.callback_query
     if (id !== click.id) return 403
     const target = slot(key, {
       userId: String(click.from.id), chatId: String(click.message.chat.id),
@@ -150,5 +154,5 @@ const makeReceiver = Effect.fnUntraced(function* (databasePath: string) {
   })
 }, Effect.mapError(unavailable))
 
-export const pilotReceiverLive = (databasePath: string) =>
-  Layer.effect(PilotReceiver, makeReceiver(databasePath)).pipe(Layer.provide(Reactivity.layer))
+export const pilotReceiverLive = (databasePath: string, mode: "live" | "synthetic" = "live") =>
+  Layer.effect(PilotReceiver, makeReceiver(databasePath, mode === "synthetic")).pipe(Layer.provide(Reactivity.layer))
