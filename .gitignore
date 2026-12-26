@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 .cache/
+.sayan.local.json
 *.tsbuildinfo
 .env
 .env.*
