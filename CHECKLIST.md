@@ -87,11 +87,23 @@
 - [x] Verify daily and weekly UTC reporting, private subscriptions, expiry reminders, incident thresholds, deduplication and a rolling cooldown across quarter-hour boundaries.
 - [x] Migrate an existing database with activity records. Run the production image as a non-root user with networking disabled. Confirm private readiness, an unauthorized request, clean logs and graceful shutdown.
 
-## 8. Release gates
+## 8. Interactive notifications
+
+- [x] Verify that activation requires a private owner confirmation. Refuse unrelated webhooks. Test one-use relay setup codes, controller identity changes, token replacement, ambiguous responses and restart without registration changes.
+- [x] Test callback keyboards for text, photos and documents. Verify byte limits, duplicate fields, URL checks, template restrictions, opaque handles, original response restoration and removal of unrelated keyboards.
+- [x] Bind routing to bot, sender, chat and message. Verify expiry, numeric user restrictions, simultaneous presses, single-use consumption, replay rejection and endpoint replacement.
+- [x] Test isolated polling with grammY and Fetch. Check offsets, timeout, concurrent polls, policy changes, revoked access during a wait, claim ownership, automatic acknowledgement and duplicate delivery during a pending answer.
+- [x] Enforce message ownership for text and media edits. Block competing edits. Keep previous callbacks inactive after an ambiguous outcome or a failed write.
+- [x] Validate signed delivery over public HTTPS. Test DNS restrictions and rebinding, TLS hostname checks, redirects, signature tampering, timestamp tolerance, one-time endpoint setup, bounded concurrency, interrupted work, retry exhaustion and owner recovery.
+- [x] Verify that button data, endpoint secrets and event bodies remain encrypted at rest. Check controller, CLI and gateway logs with synthetic canaries. Verify stale setup codes fail and signing keys go only to new files.
+- [x] Rehearse restored queue reconciliation on a version 6 SQLite snapshot. Confirm inactive Telegram intake, cleared destinations and no dispatch of previously queued sends.
+- [x] Run the non-root image with networking disabled and a read-only root. Verify migrations, readiness, denied requests, sanitized logs and the shutdown marker. Check the new Caddy routes on an isolated network.
+
+## 9. Release gates
 
 Each client used a local Telegram double for `getMe`, `sendMessage`, a multipart document, a Telegram 429 and a local denial. The double checked the outgoing bot token without printing it.
 
-- A clean checkout passed `bun install --frozen-lockfile` and `bun run check` with Bun 1.4.3. This covers strict TypeScript and 105 tests across 17 files, including the grammY 1.48.1 cases. The standalone CLI build also passed.
+- A clean checkout passed `bun install --frozen-lockfile` and `bun run check` with Bun 1.4.3. This covers strict TypeScript and 152 tests across 24 files, including the grammY 1.48.1 cases. The standalone CLI build also passed.
 - The same command exercises the independent Bun Fetch client in all four configurations.
 - An isolated Docker rehearsal covered Caddy TLS, private health endpoints, secret handling in proxy failures and a SQLite snapshot and restore. The [operator guide](./deploy/README.md) gives the commands.
 
@@ -105,5 +117,5 @@ Each client used a local Telegram double for `getMe`, `sendMessage`, a multipart
 - [x] Pass the client matrix. Document any client-specific URL or header configuration.
 - [x] Demonstrate all [release criteria](./SPEC.md#release-criteria) on a fresh checkout with a frozen lockfile. Confirm default tests require no live credentials.
 - [x] Rehearse approval, a restricted send, denial, rotation, revocation and recovery through the controller against an isolated deployment.
-- [ ] Run a separate authorized live pilot with disposable bots and a private test chat. Verify returned message IDs, actual delivery, the native keyboards and private owner notices. Record outcomes without retaining credentials.
+- [ ] Run a separate authorized live pilot with disposable bots and a private test chat. Verify returned message IDs, actual delivery, the native keyboards and private owner notices. Confirm button intake, both delivery modes, a custom answer and disconnection using a disposable notification bot. Record outcomes without retaining credentials.
 - [ ] Review the operational defaults with pilot results. Record any intentional compatibility limits before release.

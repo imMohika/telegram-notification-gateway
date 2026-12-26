@@ -52,6 +52,8 @@ To check progress, repeat the same authenticated request and **replace** the pre
 
 `ok` reports successful receipt lookup. Inspect `result.state` for delivery. The first request ID is the delivery ID. Each worker attempt has a distinct request ID and activity record. The worker logs both IDs. A receipt's status records the last attempt, when available. An expired pending job records 408. An interrupted attempt can record 499.
 
+[Keyboards](./buttons.md) stay bound to the original callback destination. A destination change before dispatch blocks the queued send. Check `X-Gateway-Callbacks: inactive` on both synchronous responses and completed receipts. This warning means Telegram accepted the send but the gateway could not activate its buttons. Do not repeat the send.
+
 ## Worker and storage
 
 One scoped worker claims due jobs in SQLite. Each attempt checks the original credential fingerprint, current bot permissions, template definition, destination and rate limits. Credential rotation, expiry, revocation or a newly blocked destination prevent further dispatch. The worker retries only explicit local or Telegram 429 refusals. It honors the longer delay from Telegram's response body and HTTP header. Without an explicit delay, Telegram retries use exponential backoff. A job allows at most five attempts within one hour. Transport failures, interruptions and process crashes during dispatch never trigger a retry.
@@ -64,7 +66,7 @@ The ledger admits up to 20,000 records with a 128 MiB encrypted-content budget. 
 
 Run this after importing a snapshot into a **fresh** project following the [restore guide](./README.md#consistent-sqlite-backup). Keep the original snapshot intact. Check that the project name matches the restored copy. Leave both the gateway and Caddy stopped.
 
-This conservative recovery procedure treats every previously queued or in-flight dispatch as uncertain. A job that appears pending in a snapshot might already have been delivered after the backup. The procedure keeps the receipt and original expiry, clears the pending payload and prevents automatic dispatch. It preserves completed replies and other unexpired reservations. The one-off container runs only SQLite maintenance.
+This conservative recovery procedure treats every previously queued or in-flight dispatch as uncertain. A job that appears pending in a snapshot might already have been delivered after the backup. The procedure keeps the receipt and original expiry, clears the pending payload and prevents automatic dispatch. It preserves completed replies and other unexpired reservations. For callback-enabled snapshots, the procedure also invalidates outstanding setup codes, removes callback destinations and their pending events, and marks connected Telegram webhooks for owner review. This prevents delivery to an obsolete endpoint. The original snapshot remains available for investigation. The one-off container runs only SQLite maintenance.
 
 ```sh
 (
@@ -79,12 +81,19 @@ This conservative recovery procedure treats every previously queued or in-flight
 import { Database } from "bun:sqlite"
 const db = new Database("/data/gateway.sqlite", { readwrite: true, create: false })
 try {
+  db.run("PRAGMA foreign_keys = ON")
   const update = db.transaction(() => {
     if (db.query("PRAGMA integrity_check").get().integrity_check !== "ok") throw Error("Invalid snapshot")
     const { version } = db.query("SELECT MAX(migration_id) AS version FROM effect_sql_migrations").get()
     const table = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deliveries'").get()
     if (version === 2 && !table) return 0
-    if (![3, 4].includes(version) || !table) throw Error("Unexpected delivery schema")
+    if (![3, 4, 5, 6].includes(version) || !table) throw Error("Unexpected delivery schema")
+    if (version >= 5) db.run("DELETE FROM telegram_intake_codes")
+    if (version === 6) {
+      db.run("DELETE FROM callback_codes")
+      db.run("DELETE FROM callback_channels")
+      db.run("UPDATE telegram_intake SET state = 'pending', revision = revision + 1 WHERE state = 'active'")
+    }
     return db.query(`UPDATE deliveries SET state = 'unknown', status = NULL, ciphertext = NULL, reserved = 0
       WHERE state IN ('queued', 'sending')`).run().changes
   })
@@ -96,4 +105,4 @@ BUN
 )
 ```
 
-Do not start the restored deployment if the command fails. A zero count is normal for an empty queue or a snapshot from before the queue existed. Review all uncertain sends manually before issuing new keys. A restore never extends the original deduplication window. The snapshot has no record of requests first seen after the backup. Disable client retries and reconcile those requests against their destinations before reopening access.
+Do not start the restored deployment if the command fails. A zero count is normal for an empty queue or a snapshot from before the queue existed. Review all uncertain sends manually before issuing new keys. Reconcile [Telegram intake](./intake.md#remove-rotate-or-recover-a-webhook) and configure new callback destinations before sending buttons. A restore never extends the original deduplication window. The snapshot has no record of requests first seen after the backup. Disable client retries and reconcile those requests against their destinations before reopening access.

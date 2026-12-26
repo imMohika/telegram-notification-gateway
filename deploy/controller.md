@@ -40,6 +40,12 @@ Open **Credentials** and choose **Simulate** on a credential. Pick a bot and met
 
 Open **Reports** to inspect yesterday or the last completed Monday–Sunday week in UTC. Owners can also toggle their own **Daily**, **Weekly** and **Alerts** deliveries. Use **Activity** and the request ID to investigate individual outcomes. Check the destination before resending a request with an unknown outcome.
 
+## Button callbacks
+
+Owners can open **Callbacks** on an active bot after they [stop existing pollers](./intake.md). Enable delivery separately for each credential and bot. A token-only relay has one shared destination. The [button guide](./buttons.md) explains click permissions, expiry, single use, polling and webhook delivery.
+
+**Callback delivery** shows pending and failed events. Choose **Retry failed events** after fixing the endpoint. Retried events keep their original IDs. **Turn off** cancels outstanding endpoint setup codes and deletes this destination, its queued events and button bindings. **Disconnect** on the bot removes the gateway's Telegram webhook and all its destinations. Disconnect before retiring the bot.
+
 ## Reports and alerts
 
 The **Reports** menu shows yesterday and the last completed Monday–Sunday week in UTC. Reports count accepted sends, edits, queues, replays, denials, rate limits, failures and uncertain outcomes. Each accepted album counts once. Up to five bots appear by send count. A queued request and its later delivery attempt are distinct events.

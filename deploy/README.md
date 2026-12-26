@@ -21,13 +21,17 @@ Expect a healthy gateway and HTTP 200 internally. Both `/health/live` and `/heal
 
 ## Operation and recovery
 
-Use `docker compose stop caddy` to stop public traffic first. Use `docker compose stop gateway` to stop polling and drain active requests. The process waits up to 30 seconds. Compose allows it 40 seconds to exit. Treat interrupted sends as uncertain. Run `docker compose up -d` to start both services again. Never run `docker compose down -v` against data you intend to keep.
+Use `docker compose stop caddy` to stop public traffic first. Use `docker compose stop gateway` to stop polling and drain active requests. The process waits up to 30 seconds. Compose allows it 40 seconds to exit. Effect reports an interruption as exit code 130. Check for the `Gateway stopped` log entry after an intentional stop. Treat interrupted sends as uncertain. Run `docker compose up -d` to start both services again. Never run `docker compose down -v` against data you intend to keep.
 
 - Use `docker compose logs gateway` and the request ID for diagnostics. Paths contain credentials. Caddy discards its runtime log, including reverse proxy errors. Do not enable access logs, debug dumps or request capture in another proxy. Keep Docker access restricted. Full Compose configuration and container inspection can reveal secret environment values.
 - Preserve all named volumes across updates. After a verified backup, run `docker compose up -d --build` to deploy. Recheck readiness. Restarting resets rate windows. Caddy persists its TLS state in its own volumes.
 - Revoke an exposed key through the controller immediately. If a real bot token leaks, replace it at Telegram. Register the replacement in the controller. Review relay bindings. Rotating a gateway key alone leaves a real bot token usable elsewhere.
 - Preserve the original encryption and HMAC keys during restore. Changing the encryption key makes existing managed credentials unreadable. HMAC replacement invalidates fingerprint lookups. Plan re-enrollment and reissue before retiring either deployment key.
 - If a restore rolls back revocations, keep the proxy stopped until you reconcile subsequent security changes. Run a restore rehearsal in isolation with no second poller.
+
+## Optional button callbacks
+
+The default deployment accepts no clicks. Before enabling [Telegram intake](./intake.md), confirm the notification bot can dedicate its update stream to the gateway. The [button guide](./buttons.md) covers the controller settings. Keep outbound DNS and public TCP 443 available for [consumer webhooks](./push.md). Restrict access to internal networks at the host firewall. A backend using polling needs no public listener.
 
 ## Consistent SQLite backup
 
@@ -69,6 +73,6 @@ db.close()
 ' < "$backup"
 ```
 
-**Before starting a restored gateway**, [reconcile the restored delivery queue](./delivery.md#reconcile-a-restored-queue) offline. The worker starts with the process and can deliver pending jobs before Caddy starts. A snapshot can also roll back notification subscriptions. Check the current role configuration and subscription state before restoring access.
+**Before starting a restored gateway**, [reconcile the restored delivery queue](./delivery.md#reconcile-a-restored-queue) offline. Both the Telegram queue and consumer webhook workers start with the process and can deliver pending jobs before Caddy starts. The reconciliation procedure removes restored callback destinations and puts active webhooks into recovery. Reconnect them only after verifying ownership. A snapshot can also roll back notification subscriptions. Check the current role configuration and subscription state before restoring access.
 
 For an actual recovery, stop the old deployment first. Keep its volumes intact. Use a fresh project name and the matching secrets for the restored deployment. Start the gateway alone, reconcile access through the controller, and check readiness before starting Caddy. Keep the same Compose project name for subsequent operations.

@@ -8,7 +8,20 @@ Run one service on a host that can reach Telegram. Existing notification helpers
 | Relay with a required key | Use a private API root containing the key, or supply a bearer header. Keep the approved bot token. |
 | Shared managed bot | Use the gateway API root and an issued virtual token. The gateway holds the real bot token. |
 
-All three modes support `getMe`, `sendMessage`, `sendPhoto`, `sendDocument` and `sendMediaGroup`. Owners can enable `editMessageText` for a caller's own recent text messages. The [client contract](./SPEC.md#client-contract) lists payload and authorization rules. File downloads, arbitrary methods, webhooks and access to bot updates are outside this API.
+All three modes support `getMe`, `sendMessage`, `sendPhoto`, `sendDocument` and `sendMediaGroup`. Owners can enable `editMessageText` for a caller's own recent text messages. The [client contract](./SPEC.md#client-contract) lists payload and authorization rules. The gateway blocks file downloads, arbitrary methods and general bot updates.
+
+## Receive button clicks
+
+Callbacks start **off**. Stop other pollers for the notification bot. In the private controller, open its **Callbacks** menu and confirm [Telegram setup](./deploy/intake.md). The gateway refuses to replace an unfamiliar webhook. Leave the separate controller bot running.
+
+Open **Callback delivery** on a credential or **Delivery** on a token-only relay. Choose who may click and how long buttons last. Choose one delivery method.
+
+- **Long polling** lets a backend behind a firewall use [`getUpdates`](./deploy/buttons.md#poll-for-clicks) at the gateway. Grant the method on both the bot and credential.
+- **Signed webhook** delivers clicks to a public HTTPS endpoint. Use the [verification guide and Bun receiver](./deploy/push.md) to check the signature and deduplicate events.
+
+Send a [keyboard](./deploy/buttons.md#send-a-keyboard) with the existing notification credentials. The gateway routes clicks to that sender. For optional custom feedback or keyboard edits, grant `answerCallbackQuery` or `editMessageReplyMarkup`.
+
+**Trust limitation** — A signature authenticates delivery from a holder of the webhook key. A compromised gateway can fabricate a click or change a user ID. Authorize each action in the consumer. Use independent confirmation when an action requires proof of user intent.
 
 ## Operator guides
 
@@ -60,13 +73,17 @@ bun run tng enroll --origin https://telegram.example.com
 bun run tng claim --origin https://telegram.example.com --output .env.gateway
 bun run tng check --origin https://telegram.example.com
 bun run tng check --origin https://telegram.example.com --keyed
+bun run tng intake --origin https://telegram.example.com
+bun run tng webhook --origin https://telegram.example.com --output .env.webhook
 ```
 
 - **Enroll** takes an enrollment code and a real bot token. An owner still has to approve the verified identity in Telegram.
 - **Claim** takes a claim code. It creates a new file with `TELEGRAM_API_ROOT` and either `TELEGRAM_TOKEN` or `TELEGRAM_RELAY_KEY`. It refuses to overwrite an existing file. The default path is `.env.gateway`. Use a private directory and check its permissions, especially on Windows where the file inherits directory ACLs. Keep it out of source control.
 - **Check** calls `getMe`. Use the first check form for a virtual token or token-only relay. The keyed form takes the real relay token and a relay key. Neither form sends a message.
+- **Intake** connects or disconnects an approved relay bot using its setup code and real token. Managed bots need only the controller action.
+- **Webhook** exchanges the private delivery code and URL for a signing key. It creates a new file containing only `GATEWAY_SIGNING_KEY`. The default file is `.env.webhook`.
 
-For automation, inject secrets from your secret store. Enroll reads `TNG_CODE` and `TNG_BOT_TOKEN`. Claim reads `TNG_CODE`. Check reads `TELEGRAM_TOKEN` and, with `--keyed`, `TELEGRAM_RELAY_KEY`. The commands use these variables before prompting. They never take secrets as command-line arguments. After an uncertain claim, inspect the destination privately and rotate or revoke the credential if you lost the response.
+For automation, inject secrets from your secret store. Enroll and Intake read `TNG_CODE` and `TNG_BOT_TOKEN`. Claim reads `TNG_CODE`. Webhook reads `TNG_CODE` and `TNG_WEBHOOK_URL`. Check reads `TELEGRAM_TOKEN` and, with `--keyed`, `TELEGRAM_RELAY_KEY`. The commands use these variables before prompting. They never take secrets as command-line arguments. After an uncertain claim, inspect the destination privately and rotate or revoke the credential if you lost the response.
 
 Run `bun run build:cli` for a standalone executable in `dist`. Use `tng` in place of `bun run tng` when the executable is on your path.
 
