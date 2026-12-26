@@ -47,7 +47,7 @@ export interface Payload {
 
 export class Telegram extends Context.Service<Telegram, {
   verify: (token: Secret) => Result<{ id: string; username: string }>
-  send: (token: Secret, method: Method, payload: Payload) => Result<Response>
+  send: (token: Secret, method: Method, payload: Payload) => Result<Response & { readonly telegramOk?: boolean }>
 }>()("gateway/Telegram") {}
 
 export interface Auth {
