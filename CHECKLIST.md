@@ -120,3 +120,15 @@ Each client used a local Telegram double for `getMe`, `sendMessage`, a multipart
 - [x] Run a separate authorized live pilot with disposable bots and a private test chat. Verify returned message IDs, actual delivery, the native keyboards and private owner notices. Confirm button intake, both delivery modes, a custom answer and disconnection using a disposable notification bot. Record outcomes without retaining credentials.
 - [x] Verify the private management keyboard after pairing. Confirm **Settings** and **‹ Back** with the disposable controller.
 - [x] Review the operational defaults with pilot results. Record any intentional compatibility limits before release.
+
+## 10. Post-pilot implementation
+
+The gates above record v1.2 only. Track new evidence separately.
+
+- [ ] v1.3.0 · Record the screen design and run the [controller scenarios](CONTROLLER-UX.md#acceptance-checklist-for-the-implementation). Exercise bootstrap precedence, immediate session invalidation, operator scope and shared keys.
+- [ ] v1.3.1 · Verify diagnostics, explicit test consent, temporary relay exchange, correlation, privacy, grouping and quiet hours.
+- [ ] v1.3.2 · Verify rotation deadlines, revocation, queued work, lockdown and recovery, snapshot restore, counter restart and private metrics.
+- [ ] v1.4.0 · Validate the OpenAPI contract and run CI notification examples with a local double, including denials, untrusted text and redaction.
+- [ ] v1.4.1 · Check synthetic webhooks, scheduling, cancellation, lifecycle edits and partial batch retries.
+- [ ] v1.5.0 · Exercise IPv4 and IPv6 intersections, proxy spoofing, queue and poll rechecks, and preset history with explicit expansion review.
+- [ ] Run the complete offline check. Record remaining deployment and live Telegram checks independently.

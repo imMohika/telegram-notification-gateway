@@ -331,3 +331,25 @@ Inbound delivery uses ordinary [Telegram callback queries](https://core.telegram
 A gateway signature can authenticate a delivery to the consumer. It cannot prove that Telegram originated the event or that the gateway preserved it. A compromised gateway could change the reported user ID or fabricate a click.
 
 Consumers remain responsible for authorizing actions and rejecting duplicate events. If an operation requires independent proof of user intent, a forwarded callback alone is insufficient. Mini App verification and passkey confirmation are deferred.
+
+## 6. Post-pilot contract · v1.3.0 through v1.5.0
+
+Sections 1–5 preserve the v1.2 baseline. The changes here supersede conflicting baseline rules in the implementation branch. The [roadmap](HANDOFF.md) sets the scope. New live verification is outstanding.
+
+### Administration
+
+Use the [controller brief](CONTROLLER-UX.md) and its screen specification. Keep five-minute private menus. Show saved changes separately from drafts. Verify and approve each bot before configuring its empty destination list. Require a separate grant confirmation and one-use redemption. Apply presets as reviewed snapshots only. Editing a reusable preset never changes existing grants. Show policy intersections for every binding.
+
+Environment roles remain authoritative and immutable in Telegram. At least one deployment owner is mandatory even with additional SQLite owners. A conflicting environment assignment retires the editable assignment on startup. Revisions survive removal. Changing an editable role invalidates its old menus, owner notices and outstanding exchanges. Removing a member never revokes consumer access. A scoped operator sees selected bots, their activity and only credentials with every binding in scope. Hide global audit and reports for scoped operators. Recheck containment in the write transaction. Viewers retain global read-only inventory. All grants are owner initiated.
+
+### Operations
+
+Use UTC midnight for Home counters. Count accepted send requests once, including albums. Separate denials, upstream rejections or failures, and uncertain outcomes. Link incidents to sanitized logs by reference. Keep private alerts opt-in, grouped by severity and category, with configurable UTC quiet hours. Critical failures may bypass quiet hours. Show unavailable diagnostic evidence explicitly. Verify relay tokens via a five-minute, purpose-bound exchange. Require a separate review before any test send and preserve live inboxes and webhooks.
+
+Immediate rotation stays the default. Planned overlap shares the credential identity, policy and limits until the deadline. Immediate revocation must cover both versions. Emergency lockdown must preserve owner recovery. Persist rolling windows across restart. Keep operational metrics private. Use separate backup keys and reconcile restored state offline before dispatch.
+
+### Integrations and network policy
+
+Ship the language-independent skill, validated HTTP contract and synthetic examples together. Add optional managed text scheduling, inspection and cancellation with dispatch-time checks. Batch helpers must isolate results and reuse stable per-item idempotency keys. Authorize lifecycle changes before editing the original message. Simulated events must be distinguishable from production events.
+
+Enforce independent IPv4 and IPv6 host or CIDR lists at bot and credential level. Absence disables that level. An enabled empty list denies all. Require both applicable levels to match. Use the socket peer by default. Trust forwarding information only through an explicitly configured chain of trusted proxies. Recheck open polls and queued work against the original client address. Never include addresses in activity or telemetry. Keep owner-only changes revisioned and audited.
