@@ -25,7 +25,8 @@ export const receive = Effect.fn("gateway.callback")(function* (request: Request
 export const consume = Effect.fn("gateway.consume")(function* (
   request: Request, auth: Auth, access: Access, payload: Payload, entry: Activity,
 ) {
-  if (request.headers.has("idempotency-key") || request.headers.has("prefer")) return yield* invalid()
+  if (request.headers.has("idempotency-key") || request.headers.has("prefer") ||
+    request.headers.has("x-deliver-at")) return yield* invalid()
   yield* (yield* Limits).reserve(access, payload)
   const inbox = yield* Inbox
   if (payload.poll) {

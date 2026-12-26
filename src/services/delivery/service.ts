@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Exit, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { GatewayError, Vault, type Activity, type Result } from "../contracts.ts"
 import { protect } from "../registry/schema.ts"
+import { checkLockdown } from "../registry/reliability.ts"
 import { decodeResult, encodeResult, floodDelay, prepare, type DeliveryId, type Submission } from "./codec.ts"
 
 const hour = 3_600_000
@@ -23,6 +24,7 @@ const Row = Schema.Struct({
   inactive: Schema.Literals([0, 1]),
   state: Schema.Literals(["queued", "sending", "delivered", "rejected", "failed", "unknown"]),
   attempts: Schema.Int,
+  nextAt: Schema.Int,
   deadline: Schema.Int,
   status: Schema.NullOr(Schema.Int),
   ciphertext: Schema.NullOr(Schema.String),
@@ -45,11 +47,16 @@ export class Delivery extends Context.Service<Delivery, {
   prune: Result<void>
 }>()("gateway/Delivery") {}
 
-function receipt(row: Pick<DeliveryRow, "id" | "state" | "status" | "attempts" | "inactive">) {
+function receipt(row: Pick<DeliveryRow, "id" | "state" | "status" | "attempts" | "inactive" | "nextAt">) {
   const pending = row.state === "queued" || row.state === "sending"
+  // 410 is reserved for local cancellation. Telegram errors use "rejected".
+  const state = row.state === "failed" && row.status === 410 ? "cancelled" : row.state
   return Response.json({
     ok: true,
-    result: { delivery_id: row.id, state: row.state, attempts: row.attempts, status: row.status },
+    result: {
+      delivery_id: row.id, state, attempts: row.attempts, status: row.status,
+      ...(row.state === "queued" && { next_at: Math.ceil(row.nextAt / 1_000) }),
+    },
   }, { status: pending ? 202 : 200, headers: row.inactive ? { "X-Gateway-Callbacks": "inactive" } : {} })
 }
 
@@ -70,17 +77,27 @@ export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
   yield* prune
 
   const reserve = Effect.fn("Delivery.reserve")(function* (
-    row: DeliveryId & { ciphertext: string | null; statusOnly: boolean },
+    row: DeliveryId & { ciphertext: string | null; statusOnly: boolean; cancel: boolean; scheduledAt: number | null },
   ) {
     const now = yield* Clock.currentTimeMillis
     const { lookup, digest, id, botId, credentialId, ciphertext } = row
+    yield* checkLockdown(sql, botId, credentialId)
     const [prior] = yield* sql`SELECT * FROM deliveries
       WHERE lookup = ${lookup} AND expiresAt > ${now}`.pipe(Effect.flatMap(rows))
     if (row.statusOnly && !prior?.async) return yield* new GatewayError({ kind: "NotFound" })
     if (prior) {
       if (prior.digest !== digest || prior.botId !== botId || prior.credentialId !== credentialId) return yield* conflict()
+      if (row.cancel && !(prior.state === "failed" && prior.status === 410)) {
+        const [cancelled] = yield* sql`UPDATE deliveries SET state = 'failed', status = 410, ciphertext = NULL,
+          reserved = 0 WHERE id = ${prior.id} AND state = 'queued' AND deadline > ${now} RETURNING *`
+          .pipe(Effect.flatMap(rows))
+        if (!cancelled) return yield* conflict()
+        return cancelled
+      }
       return prior
     }
+    const due = row.scheduledAt ?? now
+    if (due < now || due > now + 30 * ttl) return yield* new GatewayError({ kind: "BadRequest" })
     yield* sql`DELETE FROM deliveries WHERE expiresAt <= ${now}`
     // Never evict an unexpired reservation to admit another send.
     const [used] = yield* sql<{ count: number; size: number }>`
@@ -95,9 +112,9 @@ export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
     }
     yield* sql`INSERT INTO deliveries ${sql.insert({
       id, lookup, digest, botId, credentialId, reserved, ciphertext, async: ciphertext ? 1 : 0,
-      state: ciphertext ? "queued" : "sending", nextAt: now, deadline: now + hour, expiresAt: now + ttl,
+      state: ciphertext ? "queued" : "sending", nextAt: due, deadline: due + hour, expiresAt: due + ttl,
     })}`
-    return null
+    return due
   }, sql.withTransaction, protect)
 
   const settleSync = Effect.fn("Delivery.settle")(function* (
@@ -126,7 +143,7 @@ export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
     const { entry } = input
     return yield* Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
       const prior = yield* reserve(row)
-      if (prior) {
+      if (typeof prior !== "number") {
         yield* restore(recheck)
         if (prior.async) {
           entry.outcome = "replayed"
@@ -139,7 +156,7 @@ export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
       }
       if (row.ciphertext) {
         entry.outcome = "queued"
-        return receipt({ id: row.id, state: "queued", attempts: 0, status: null, inactive: 0 })
+        return receipt({ id: row.id, state: "queued", attempts: 0, status: null, inactive: 0, nextAt: prior })
       }
       // An interrupted client may disconnect after the send but before the
       // response. The committed reservation fences it even if finalization fails.
@@ -166,7 +183,12 @@ export const DeliveryLive = Layer.effect(Delivery, Effect.gen(function* () {
     const { state, status, retrySeconds } = completion
     const nextAt = (yield* Clock.currentTimeMillis) + Math.max(1, retrySeconds ?? 1) * 1_000
     if (retrySeconds && status === 429 && job.attempts < 5 && nextAt < job.deadline) {
-      yield* sql`UPDATE deliveries SET state = 'queued', status = 429, nextAt = ${nextAt}
+      // An emergency lockdown can race a confirmed 429. Keep the 403 marker
+      // even if the owner lifted the lockdown before Telegram replied.
+      yield* sql`UPDATE deliveries SET state = CASE WHEN status = 403 THEN 'failed' ELSE 'queued' END,
+          ciphertext = CASE WHEN status = 403 THEN NULL ELSE ciphertext END,
+          reserved = CASE WHEN status = 403 THEN 0 ELSE reserved END,
+          status = CASE WHEN status = 403 THEN 403 ELSE 429 END, nextAt = ${nextAt}
         WHERE id = ${job.id} AND state = 'sending' AND attempts = ${job.attempts}`
     } else {
       yield* sql`UPDATE deliveries SET state = ${state}, status = ${status}, ciphertext = NULL, reserved = 0,

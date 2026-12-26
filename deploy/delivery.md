@@ -49,6 +49,7 @@ To check progress, repeat the same authenticated request and **replace** the pre
 | 200 | `rejected` | Telegram refused it. |
 | 200 | `failed` | A local policy, credential, deadline, capacity or storage check failed. |
 | 200 | `unknown` | The gateway cannot establish delivery. Check the destination manually. |
+| 200 | `cancelled` | Withdrawn before dispatch. Ciphertext removed. |
 
 `ok` reports successful receipt lookup. Inspect `result.state` for delivery. The first request ID is the delivery ID. Each worker attempt has a distinct request ID and activity record. The worker logs both IDs. A receipt's status records the last attempt, when available. An expired pending job records 408. An interrupted attempt can record 499.
 
@@ -56,7 +57,7 @@ To check progress, repeat the same authenticated request and **replace** the pre
 
 ## Worker and storage
 
-One scoped worker claims due jobs in SQLite. Each attempt checks the original credential fingerprint, current bot permissions, template definition, destination and rate limits. Credential rotation, expiry, revocation or a newly blocked destination prevent further dispatch. The worker retries only explicit local or Telegram 429 refusals. It honors the longer delay from Telegram's response body and HTTP header. Without an explicit delay, Telegram retries use exponential backoff. A job allows at most five attempts within one hour. Transport failures, interruptions and process crashes during dispatch never trigger a retry.
+One scoped worker claims due jobs in SQLite. Each attempt checks the original credential fingerprint, current bot permissions, template definition, destination and rate limits. Retirement of the original credential version, expiry, revocation or a newly blocked destination prevent further dispatch. The worker retries only explicit local or Telegram 429 refusals. It honors the longer delay from Telegram's response body and HTTP header. Without an explicit delay, Telegram retries use exponential backoff. A job allows at most five attempts within one hour. Transport failures, interruptions and process crashes during dispatch never trigger a retry.
 
 SQLite retains receipts for 24 hours. The gateway uses keyed fingerprints for lookup and encrypts queued content and cached replies with separate authenticated contexts. It discards queued content on completion. A restart preserves pending work and marks previously in-flight attempts unknown. Protect backups and use a single process per database. Restoring an older snapshot can restore pending jobs or lose recent idempotency records. **Keep the restored process offline until you have reconciled pending work** to avoid duplicate notifications.
 
@@ -106,3 +107,11 @@ BUN
 ```
 
 Do not start the restored deployment if the command fails. A zero count is normal for an empty queue or a snapshot from before the queue existed. Review all uncertain sends manually before issuing new keys. Reconcile [Telegram intake](./intake.md#remove-rotate-or-recover-a-webhook) and configure new callback destinations before sending buttons. A restore never extends the original deduplication window. The snapshot has no record of requests first seen after the backup. Disable client retries and reconcile those requests against their destinations before reopening access.
+
+## Schedule and cancel
+
+Add `X-Deliver-At` with an absolute integer Unix timestamp in seconds (UTC) to an asynchronous managed request. Choose a future instant up to 30 days ahead. The worker starts no earlier than this instant. Its one-hour retry window and 24-hour receipt retention begin then. Pending jobs consume queue capacity immediately. The gateway encrypts the original client address with the job and checks current bot and credential network restrictions at dispatch alongside the ordinary permission checks.
+
+Repeat the **same** credentials, body, idempotency key and scheduling header with `Prefer: status-only` to inspect the receipt. A queued receipt includes `next_at` in UTC Unix seconds, updated after a flood refusal. A new send with an old timestamp fails. An existing receipt remains accessible after the scheduled instant. Altering the schedule with the same key returns 409.
+
+Use `Prefer: cancel` instead to withdraw a queued job, including an immediate job pending a retry. The gateway clears its ciphertext and returns HTTP 200 with receipt state `cancelled` and status 410. Repeating the cancellation or original submission returns that receipt. The worker and cancellation compete for the same queued row. Once the worker claims it, cancellation fails with 409. Inspect the receipt and reconcile any unknown outcome before sending again. A missing or expired job returns 404 for inspection and cancellation. Neither operation creates a job.

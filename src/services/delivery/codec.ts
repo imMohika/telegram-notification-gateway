@@ -84,10 +84,13 @@ export const prepare = Effect.fnUntraced(function* (vault: Vault["Service"], inp
   const { botId, credentialId } = access
   const key = request.headers.get("idempotency-key")
   const prefer = request.headers.get("prefer")?.toLowerCase() ?? null
+  const deliverAt = request.headers.get("x-deliver-at")
+  if (deliverAt !== null && (!prefer || !/^[1-9][0-9]{0,11}$/.test(deliverAt))) return yield* bad()
   if (key === null && prefer === null) return null
   if (!validKey(key) || method === "getMe" || method === "answerCallbackQuery" || method === "getUpdates") return yield* bad()
   const async = prefer !== null
-  const statusOnly = prefer === "status-only"
+  const cancel = prefer === "cancel"
+  const statusOnly = prefer === "status-only" || cancel
   if (async && ((prefer !== "respond-async" && !statusOnly) || method !== "sendMessage" ||
     request.method !== "POST" || mediaType(request) !== "application/json" ||
     !credentialId || auth.key || typeof payload.body !== "string")) return yield* bad()
@@ -99,11 +102,14 @@ export const prepare = Effect.fnUntraced(function* (vault: Vault["Service"], inp
   const fingerprint = vault.fingerprint("token", auth.token)
   const relay = auth.key === null ? null : vault.fingerprint("relay", auth.key)
   const lookup = mac(["key", botId, credentialId, fingerprint, relay, key])
-  const digest = mac(["body", async, method, yield* bodyHash(payload)])
-  const identity = { id: entry.requestId, lookup, digest, botId, credentialId, statusOnly }
+  // Preserve existing idempotency records for immediate sends. Changing the
+  // requested instant with an existing key must never reschedule the message.
+  const digest = mac(["body", async, method, yield* bodyHash(payload), ...(deliverAt ? [deliverAt] : [])])
+  const scheduledAt = deliverAt ? Number(deliverAt) * 1_000 : null
+  const identity = { id: entry.requestId, lookup, digest, botId, credentialId, statusOnly, cancel, scheduledAt }
   if (!async || statusOnly) return { ...identity, ciphertext: null }
   const ciphertext = yield* vault.encrypt(aad("queued", identity), Redacted.make(JSON.stringify({
-    fingerprint, body: payload.body, channel: input.channel,
+    fingerprint, body: payload.body, channel: input.channel, clientIp: auth.clientIp,
   })))
   return { ...identity, ciphertext }
 })
@@ -112,6 +118,7 @@ const Job = Schema.fromJsonString(Schema.Struct({
   fingerprint: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
   body: Schema.String,
   channel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  clientIp: Schema.optionalKey(Schema.String),
 }))
 
 export const decodeJob = Effect.fnUntraced(function* (

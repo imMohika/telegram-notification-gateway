@@ -14,10 +14,12 @@ const deliver = Effect.fnUntraced(function* (job: DeliveryRow, entry: Activity):
 > {
   const { botId, credentialId, ciphertext } = job
   if (!credentialId || !ciphertext) return yield* unavailable()
-  const { body, fingerprint, channel } = yield* decodeJob(yield* Vault, job, ciphertext)
+  const { body, fingerprint, channel, clientIp } = yield* decodeJob(yield* Vault, job, ciphertext)
   const fields = yield* Schema.decodeUnknownEffect(Fields)(body).pipe(Effect.mapError(unavailable))
   const payload = yield* preparePayload("sendMessage", fields)
-  const response = yield* dispatchQueued({ botId, credentialId, fingerprint, payload, entry, channel: channel ?? null })
+  const response = yield* dispatchQueued({
+    botId, credentialId, fingerprint, payload, entry, channel: channel ?? null, ...(clientIp && { clientIp }),
+  })
   const status = response.status
   if (entry.outcome === "accepted") return {
     state: "delivered", status, inactive: response.headers.get("x-gateway-callbacks") === "inactive",
