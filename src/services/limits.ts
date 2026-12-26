@@ -37,7 +37,7 @@ export const LimitsLive = Layer.effect(Limits, Effect.gen(function* () {
     let wait = 0
     const updates = new Map<string, number[]>()
     for (const { key, limit, units } of charges) {
-      if (units > limit) return yield* retry(60)
+      if (units > limit) return yield* new GatewayError({ kind: "Forbidden" })
       const live = (buckets.get(key) ?? []).filter((at) => at > cutoff)
       const expires = live[live.length + units - limit - 1]
       if (expires !== undefined) wait = Math.max(wait, expires - cutoff)

@@ -183,8 +183,9 @@ test("revision checks close the claim window after bot or credential changes", (
   run(Effect.gen(function* () {
     const reg = yield* Registry
     const initial = yield* approve("managed", secret("121:fixture"))
-    const { row } = yield* issue("virtual", [initial])
-    const rotate = () => request({ op: "rotate", target: target(row) })
+    yield* issue("virtual", [initial])
+    const currentTarget = reg.snapshot().pipe(Effect.map((s) => target(s.credentials[0]!)))
+    const rotate = () => currentTarget.pipe(Effect.flatMap((ref) => request({ op: "rotate", target: ref })))
     const duringSuspension = yield* rotate()
     yield* reg.admin(actor, { op: "suspend", target: target(initial) })
     const disabled = (yield* reg.snapshot()).bots[0]!
@@ -202,7 +203,7 @@ test("revision checks close the claim window after bot or credential changes", (
     yield* rejects(reg.claim(duringPolicyChange))
 
     const duringRevocation = yield* rotate()
-    yield* reg.admin(actor, { op: "revoke", target: target(row) })
+    yield* reg.admin(actor, { op: "revoke", target: yield* currentTarget })
     yield* rejects(reg.claim(duringRevocation))
     const revoked = (yield* reg.snapshot()).credentials[0]!
     yield* rejects(reg.admin(actor, { op: "enable", target: target(revoked) }), "BadRequest")
@@ -281,3 +282,23 @@ test("activity filtering, ordering, last use, audit history and separate retenti
     yield* reg.prune()
     expect(yield* reg.audits(0, 1)).toBeEmpty()
   })))
+
+test("bot changes invalidate pending credential confirmations without revoking the grant", async () => {
+  await run(Effect.gen(function* () {
+    const reg = yield* Registry
+    const bot = yield* approve("managed", secret("901:testfixture"))
+    const { row, value } = yield* issue("virtual", [bot])
+    const switchTo = (destinations: "any" | "allowlist", revision: number) => reg.admin(actor, {
+      op: "botPolicy", target: { id: bot.id, revision }, policy: { ...bot.policy, destinations },
+    })
+    yield* switchTo("any", bot.revision)
+    yield* rejects(reg.admin(actor, { op: "rotate", target: target(row) }), "BadRequest")
+    yield* reg.authenticate({ token: value, key: null }, "getMe")
+    const current = (yield* reg.snapshot()).credentials[0]!
+    yield* reg.admin(actor, { op: "disable", target: target(current) })
+    const disabled = (yield* reg.snapshot()).credentials[0]!
+    yield* switchTo("allowlist", bot.revision + 1)
+    yield* rejects(reg.admin(actor, { op: "enable", target: target(disabled) }), "BadRequest")
+    yield* rejects(reg.authenticate({ token: value, key: null }, "getMe"))
+  }))
+})

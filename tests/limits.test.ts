@@ -28,6 +28,9 @@ test("albums count by item, and getMe and other chats are independent", () =>
   Effect.runPromise(Effect.gen(function* () {
     const limits = yield* Limits
     const bot = { ...access, botLimit: 30, credentialLimit: null, credentialId: null }
+    const tooLarge = yield* Effect.flip(limits.reserve(access, { ...item, units: 3 }))
+    expect(tooLarge.kind).toBe("Forbidden")
+    expect(tooLarge.retryAfter).toBeUndefined()
     const album = limits.reserve(bot, { ...item, units: 10 })
     yield* album
     yield* album

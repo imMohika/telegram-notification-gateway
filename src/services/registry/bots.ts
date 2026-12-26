@@ -70,6 +70,12 @@ export const botOperations = (
     yield* sql`DELETE FROM bindings WHERE botId = ${bot.id}`
   })
 
+  // A credential confirmation also approves the effective policies of its bots.
+  // Invalidate old buttons and pending rotations whenever one of those changes.
+  const refreshBindings = (id: string, now: number) =>
+    sql`UPDATE credentials SET revision = revision + 1, updatedAt = ${now}
+      WHERE status <> 'revoked' AND id IN (SELECT credentialId FROM bindings WHERE botId = ${id})`
+
   const review = Effect.fnUntraced(function* (actor: string, target: Target, approve: boolean) {
     const candidate = yield* db.takeCandidate(target)
     if (!approve) return yield* audit(actor, "deny", candidate.id)
@@ -79,6 +85,7 @@ export const botOperations = (
       const old = yield* db.bot(candidate.replaceId, candidate.replaceRevision)
       if (candidate.telegramId !== old.telegramId || candidate.mode !== old.mode) return yield* invalid()
       if (old.mode === "relay") yield* detach(old, now)
+      else yield* refreshBindings(old.id, now)
       yield* sql`UPDATE bots SET username = ${candidate.username}, fingerprint = ${candidate.fingerprint},
         ciphertext = ${candidate.ciphertext}, revision = revision + 1,
         tokenRevision = tokenRevision + 1, updatedAt = ${now} WHERE id = ${old.id}`
@@ -130,6 +137,7 @@ export const botOperations = (
           revision = revision + 1, updatedAt = ${now} WHERE id = ${id}`
         break
     }
+    if (command.op !== "retire") yield* refreshBindings(id, now)
     yield* audit(actor, command.op, id, command)
   })
 
