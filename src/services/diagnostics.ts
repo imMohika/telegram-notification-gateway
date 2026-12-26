@@ -11,7 +11,7 @@ import { incident } from "./incidents.ts"
 import { requireOwner } from "./members.ts"
 import { networkRules } from "./networks.ts"
 import { applyPolicy, scopeDenial } from "./policy.ts"
-import { checkLockdown } from "./registry/reliability.ts"
+import { checkLockdown, isLocked } from "./registry/reliability.ts"
 import { Actor, invalid, protect, unauthorized } from "./registry/schema.ts"
 
 const Inspection = Schema.Struct({
@@ -35,6 +35,11 @@ const make = Effect.gen(function* () {
   const inbox = yield* Inbox
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof sendAuthorized>>>()
 
+  const contextKey = (actor: string, input: Inspection) => vault.fingerprint("ownership", Redacted.make(
+    JSON.stringify(["diagnostics", actor, input.botId, input.botRevision, input.credentialId, input.credentialRevision,
+      input.chatId, input.channel]),
+  ))
+
   const inspect = Effect.fn("Diagnostics.inspect")(function* (
     actor: string, botId: string, credentialId: string | null, chatId: string | null,
   ) {
@@ -56,28 +61,31 @@ const make = Effect.gen(function* () {
     const [latest] = yield* sql<{ requestId: string }>`SELECT requestId FROM activity
       WHERE botId = ${botId} ${filter} AND at > ${now - day} AND outcome IN ('failed','rejected','unknown')
       ORDER BY at DESC LIMIT 1`
-    const [result] = yield* sql<{ summary: string; state: string | null; answer: number }>`
-      SELECT d.summary,e.state,e.query IS NULL AS answer FROM diagnostic_results d
-      LEFT JOIN callback_events e ON d.eventId = e.id WHERE d.botId = ${botId}
+    const intent: Inspection = {
+      botId, botRevision: bot.revision, credentialId, credentialRevision: credential?.revision ?? null,
+      chatId, channel: destination?.id ?? null, send: false,
+    }
+    const [result] = yield* sql<{ summary: string; at: number; state: string | null; answer: number }>`
+      SELECT d.summary,d.at,e.state,e.query IS NULL AS answer FROM diagnostic_results d
+      LEFT JOIN callback_events e ON d.eventId = e.id WHERE d.contextKey = ${contextKey(actor, intent)}
       AND d.credentialId IS ${credentialId} AND d.actor = ${actor} AND d.at > ${now - day} ORDER BY d.at DESC,d.rowid DESC LIMIT 1`
     const rules = yield* networkRules(sql, botId, credentialId)
     const denial = chatId ? scopeDenial(bot.policy, credential?.policy ?? null, "sendMessage", chatId) : null
     if (chatId !== null && (!Schema.is(ChatIds)([chatId]) || denial)) return yield* forbidden()
-    const blocked = bot.status !== "active" ? "Bot inactive."
+    const locked = yield* isLocked(sql, botId, credentialId)
+    const blocked = locked ? "Lockdown active. Review recovery controls before testing."
+      : bot.status !== "active" ? "Bot inactive."
       : !credential && (bot.mode === "managed" || bot.relayAuth !== "token_only") ? "Open a credential for a delivery test."
       : credential && (credential.status !== "active" || (credential.expiresAt !== null && credential.expiresAt <= now)
         || (bot.mode === "relay" && bot.relayAuth !== "key_required")) ? "Credential inactive."
       : rules.bot || rules.credential ? "Test unavailable. Use the consumer from an allowed IP."
       : bot.policy.templateNames || credential?.policy.templateNames || bot.policy.topics || credential?.policy.topics
       ? "Test unavailable. Use the consumer with its template or topic." : null
-    const intent: Inspection = {
-      botId, botRevision: bot.revision, credentialId, credentialRevision: credential?.revision ?? null,
-      chatId, channel: destination?.id ?? null, send: false,
-    }
     return {
-      intent, blocked, canSend: !blocked && !!chatId, label: credential?.label ?? (bot.mode === "managed" ? "Managed" : "Relay"),
+      intent, blocked, locked, canSend: !blocked && !!chatId, label: credential?.label ?? (bot.mode === "managed" ? "Managed" : "Relay"),
       last: stats?.last ?? null, failed: stats?.failed ?? 0, reference: latest?.requestId,
       mode: destination?.mode ?? "off", pending: destination?.pending ?? 0, dead: destination?.dead ?? 0,
+      checkedAt: result?.at ?? null,
       result: result && result.summary + (result.state ? "\nClick · " + result.state +
         (result.answer ? " · answer window closed or claimed" : " · answer pending") : ""),
     }
@@ -157,8 +165,8 @@ const make = Effect.gen(function* () {
     }
     summary += "\nReference · " + id
     yield* Effect.logInfo("Controller diagnostic completed").pipe(Effect.annotateLogs({ reference: id, botId, credentialId }))
-    yield* sql`INSERT INTO diagnostic_results (id,botId,credentialId,actor,at,summary,channel)
-      VALUES (${id},${botId},${credentialId},${actor},${at},${summary},${input.send ? channel : null})`
+    yield* sql`INSERT INTO diagnostic_results (id,botId,credentialId,actor,at,summary,channel,contextKey)
+      VALUES (${id},${botId},${credentialId},${actor},${at},${summary},${input.send ? channel : null},${contextKey(actor, input)})`
       .pipe(Effect.catch(() => Effect.logWarning("Unable to persist diagnostic summary")))
     return summary
   }, protect)

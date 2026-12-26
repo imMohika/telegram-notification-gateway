@@ -11,13 +11,19 @@ const Change = Schema.Struct({
   revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
 
-export const checkLockdown = Effect.fnUntraced(function* (
+export const isLocked = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient, botId: string, credentialId: string | null,
 ) {
   const locked = yield* sql`SELECT 1 FROM lockdowns WHERE active = 1 AND (
     scope = 'gateway' OR (scope = 'bot' AND target = ${botId})
     OR (scope = 'credential' AND target = ${credentialId})) LIMIT 1`
-  if (locked.length) return yield* new GatewayError({ kind: "Forbidden" })
+  return locked.length > 0
+}, protect)
+
+export const checkLockdown = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient, botId: string, credentialId: string | null,
+) {
+  if (yield* isLocked(sql, botId, credentialId)) return yield* new GatewayError({ kind: "Forbidden" })
 })
 
 export const lockdownControl = ({ sql, bot, audit }: Records, settings: Settings["Service"]) =>

@@ -30,7 +30,7 @@ export const diagnostics = Effect.fn("controller.diagnostics")(function* (
   const name = "@" + bot.username + " · " + info.label
   const choose = (): Step => prompt("Send a numeric destination ID allowed by this policy.", self,
     (id) => validChats([id]) ? diagnostics(bot, credentialId, cancel, id) : choose())
-  const rows: Button[][] = [
+  const rows: Button[][] = info.locked ? [] : [
     [button("Check Telegram", execute(info.intent, self)), button("Choose destination", choose())],
   ]
   if (chatId && info.canSend) {
@@ -52,7 +52,8 @@ export const diagnostics = Effect.fn("controller.diagnostics")(function* (
       info.reference && "Latest failure · " + info.reference,
       `Callbacks · ${info.mode} · ${info.pending} pending · ${info.dead} failed`,
       info.blocked,
-      info.result ?? "No recent check. Check Telegram to verify authentication and webhook state.",
+      info.checkedAt !== null && "Previous check · " + timestamp(info.checkedAt),
+      info.result ?? (!info.locked && "No recent check. Check Telegram to verify authentication and webhook state."),
     ].filter(Boolean).join("\n\n"),
     rows,
   }

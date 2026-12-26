@@ -34,11 +34,19 @@ export const networks = Effect.fn("controller.networks")(function* (
   const add = (): Step => prompt("Enter one IPv4 or IPv6 address or CIDR range.", self, (s) =>
     Schema.is(Network)(s) && !list?.includes(s) ? change([...(list ?? []), s]) : add())
   const test = (): Step => prompt("Enter one client IP address to simulate. No request is sent.", self, (ip) =>
-    validIp(ip) ? Effect.succeed({
-      text: [`Bot · ${allows(rules.bot, ip) ? "Pass" : "Denied"}`,
+    validIp(ip) ? Effect.gen(function* () {
+      yield* administration
+      const fresh = yield* (yield* Registry).snapshot()
+      const latest = scope === "bot" ? fresh.bots.find((b) => b.id === target.id)
+        : fresh.credentials.find((c) => c.id === target.id)
+      if (latest?.revision !== target.revision) return yield* new GatewayError({ kind: "Conflict" })
+      const rules = yield* networkRules(db.sql, bot?.id ?? null, credential?.id ?? null)
+      return {
+        text: [`Bot · ${allows(rules.bot, ip) ? "Pass" : "Denied"}`,
         credential && `Credential · ${allows(rules.credential, ip) ? "Pass" : "Denied"}`,
         bot && allows(rules.bot, ip) && allows(rules.credential, ip) ? "Network check passed." : "Access blocked.",
-      ].filter(Boolean).join("\n"), rows: [[back(self)]],
+        ].filter(Boolean).join("\n"), rows: [[back(self)]],
+      }
     }) : test())
   if ((list?.length ?? 0) < 64) rows.push([button("Add network", add())])
   rows.push([button("Test IP access", test())])

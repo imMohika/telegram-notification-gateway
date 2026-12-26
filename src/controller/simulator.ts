@@ -1,4 +1,7 @@
+import { isLocked } from "../services/registry/reliability.ts"
+import { networkRules } from "../services/networks.ts"
 import { Clock, Effect, Option, Result, Schema } from "effect"
+import { SqlClient } from "effect/sql"
 import { methods, Registry, type Method } from "../services/contracts.ts"
 import { MessageOwnership } from "../services/ownership.ts"
 import { evaluatePolicy, scopeDenial } from "../services/policy.ts"
@@ -39,6 +42,14 @@ const simulate = Effect.fn("controller.simulate")(function* (
   } else if (bot.mode !== "relay" || bot.relayAuth !== "token_only") {
     return "Denied · This bot does not permit token-only access."
   }
+  const store = yield* Effect.serviceOption(SqlClient.SqlClient)
+  let restricted = false
+  if (Option.isSome(store)) {
+    if (yield* isLocked(store.value, botId, credentialId)) return "Denied · Lockdown is active."
+    const rules = yield* networkRules(store.value, botId, credentialId)
+    if (rules.bot?.length === 0 || rules.credential?.length === 0) return "Denied · An empty network list blocks all callers."
+    restricted = !!rules.bot || !!rules.credential
+  }
   const grant = credential?.policy ?? null
   const scope = scopeDenial(bot.policy, grant, method)
   if (scope) return "Denied · " + scope
@@ -47,8 +58,9 @@ const simulate = Effect.fn("controller.simulate")(function* (
     Effect.catch(() => Effect.succeed(null)),
   )
   if (!parsed) return "Invalid request · Check the JSON, parameter names, types and required fields."
-  if (method === "answerCallbackQuery") return "Method allowed. A pending click owned by this caller is required."
-  if (method === "getUpdates") return "Method allowed. Only a configured polling inbox can return clicks."
+  const conditional = restricted ? " An owner must verify the source under Networks → Test IP access." : ""
+  if (method === "answerCallbackQuery") return "Method allowed. A pending click owned by this caller is required." + conditional
+  if (method === "getUpdates") return "Method allowed. Only a configured polling inbox can return clicks." + conditional
   const denied = scopeDenial(bot.policy, grant, method, parsed.chatId)
   if (denied) return "Denied · " + denied
   if (method === "editMessageText" || method === "editMessageReplyMarkup") {
@@ -68,7 +80,8 @@ const simulate = Effect.fn("controller.simulate")(function* (
   if (parsed.units > Math.min(bot.policy.limit, grant?.limit ?? Infinity)) {
     return "Denied · The album costs more than the entire per-minute allowance."
   }
-  if (parsed.markup?.inline_keyboard.length) return "Method allowed. A configured callback destination is required."
+  if (parsed.markup?.inline_keyboard.length) return "Method allowed. A configured callback destination is required." + conditional
+  if (restricted) return "Method and content checks passed. Network access is unverified." + conditional
   return "Allowed by the current policy. Live rate windows and Telegram permissions still apply."
 })
 

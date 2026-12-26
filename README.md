@@ -26,6 +26,12 @@ Send a [keyboard](./deploy/buttons.md#send-a-keyboard) with the existing notific
 ## Operator guides
 
 - [Update the Sayan deployment](./deploy/sayan.md) with `bun run deploy`. Preview the release with `bun run deploy --dry-run`.
+- [Controller screens](./deploy/controller-design.md) cover guided setup, members and permission presets.
+- [Diagnostics](./deploy/diagnostics.md) covers safe Telegram checks, delivery tests and alert filtering.
+- [Network restrictions](./deploy/networks.md) covers IP allowlists and trusted proxy configuration.
+- [Rotation, lockdown and recovery](./deploy/reliability.md) covers persistent limits, private metrics and encrypted backups.
+- [Consumer integration](./deploy/developer.md) includes the [agent skill](./skills/telegram-notification-gateway/SKILL.md), [OpenAPI contract](./openapi.json), CI examples, local simulation, batches and incident updates.
+
 - [Local Telegram pilot](./deploy/pilot.md) runs a private test group, two temporary callback tunnels and a signed receiver. Use `bun run pilot preflight` to check connectivity without bot tokens.
 - [Telegram controller](./deploy/controller.md) covers owner, operator and viewer roles, private chat selection and native bot creation. Only configured accounts can open the controller. Owners grant access.
 - [Permissions and templates](./deploy/policies.md) covers topic, file, formatting and URL restrictions. **Simulate** explains a decision without consuming quota or sending a message.
@@ -34,7 +40,7 @@ Send a [keyboard](./deploy/buttons.md#send-a-keyboard) with the existing notific
 
 ## Run the tests
 
-Use Bun 1.4.3 from the repository root. The default suite runs without Telegram credentials or external network access. It starts short-lived loopback listeners and uses disposable SQLite databases.
+Use Bun 1.4.3 from the repository root. The CI example checks also use Bash, curl and jq. The default suite runs without Telegram credentials or external network access. It starts short-lived loopback listeners and uses disposable SQLite databases.
 
 ```sh
 bun install --frozen-lockfile
@@ -137,7 +143,7 @@ await bot.api.sendMessage(process.env.TELEGRAM_CHAT_ID!, "Backup completed.")
 - HTTP 401 indicates a credential failure. HTTP 403 covers denied methods, destinations and albums that exceed the entire configured quota. HTTP 409 indicates a conflict with an earlier idempotent request. For HTTP 429, honor `parameters.retry_after`.
 - Check the response's `X-Request-Id` against **Activity** and structured logs. After a transport failure or timeout, delivery can be unknown. Check the destination before manually resending.
 - Keep debug and URL logging disabled in SDKs, proxies, tracing tools and HTTP clients. Telegram request paths contain secrets. Authenticated activity is stored in SQLite. Anonymous failures appear in sanitized logs only.
-- Rolling limits reset when the process restarts. Policies and revocations survive restarts. The [specification](./SPEC.md) defines the service boundaries. The [checklist](./CHECKLIST.md) records the release gates.
+- Rolling limits, policies and revocations survive restarts. The [specification](./SPEC.md) defines the service boundaries. The [checklist](./CHECKLIST.md) records the release gates.
 
 ## Code map
 

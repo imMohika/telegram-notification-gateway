@@ -26,6 +26,7 @@ export const adminMigration = Effect.gen(function* () {
   ) STRICT`
   yield* sql`CREATE TABLE diagnostic_results (
     id TEXT PRIMARY KEY, botId TEXT NOT NULL, credentialId TEXT, actor TEXT NOT NULL, at INTEGER NOT NULL,
-    summary TEXT NOT NULL, channel TEXT, eventId TEXT
+    summary TEXT NOT NULL, channel TEXT, eventId TEXT, contextKey TEXT
   ) STRICT`
+  yield* sql`CREATE INDEX diagnostic_context ON diagnostic_results(contextKey,at)`
 })

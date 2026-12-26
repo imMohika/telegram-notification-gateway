@@ -455,6 +455,12 @@ test("owner delivery diagnostics require confirmation and leave the live poll an
     expect(checked.text).toContain("Authentication verified")
     expect(checked.text).toContain("Gateway webhook")
     expect(checked.text).toContain("Posting · Unavailable")
+    const alternate = yield* screen(fx, diagnostics(bot, item!.id, home()))
+    expect(alternate.text).not.toContain("Authentication verified")
+    yield* fx.registry.lockdown(actor, "gateway", "", { active: true, revision: 0 })
+    const locked = yield* screen(fx, diagnostics(bot, item!.id, home(), String(chat)))
+    expect(locked.text).toContain("Lockdown active")
+    expect(locked.rows.flat().some((row) => row.text === "Test delivery")).toBeFalse()
     expect(fx.upstream.hooks.get(bot.telegramId) === hook).toBeTrue()
     const telemetry = fx.logs.join("\n") + JSON.stringify(fx.spans.map((s) => Array.from(s.attributes.entries())))
     for (const canary of [fixtureTokens.managed, hook!.url, hook!.secret_token, "Gateway delivery test", "tng-test."]) {
