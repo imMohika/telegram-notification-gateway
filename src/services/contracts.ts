@@ -1,0 +1,157 @@
+import { Context, Schema, type Effect, type Redacted } from "effect"
+
+export const methods = [
+  "getMe", "sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup", "editMessageText",
+] as const
+export const Method = Schema.Literals(methods)
+export type Method = typeof Method.Type
+export type Secret = Redacted.Redacted<string>
+
+export const failures = {
+  BadRequest: 400, Unauthorized: 401, Forbidden: 403, NotFound: 404,
+  MethodNotAllowed: 405, TooLarge: 413, UnsupportedMedia: 415, RateLimited: 429,
+  Upstream: 502, Unavailable: 503, Timeout: 504,
+} as const
+
+export class GatewayError extends Schema.TaggedError<GatewayError>()("GatewayError", {
+  kind: Schema.Literals(Object.keys(failures) as Array<keyof typeof failures>),
+  retryAfter: Schema.optional(Schema.Number),
+}) {}
+
+export type Result<A> = Effect.Effect<A, GatewayError>
+
+export class Settings extends Context.Service<Settings, {
+  controllerToken: Secret
+  admins: ReadonlySet<string>
+  publicOrigin: string
+  host: string
+  port: number
+  databasePath: string
+  encryptionKey: Secret
+  hmacKey: Secret
+}>()("gateway/Settings") {}
+
+export class Vault extends Context.Service<Vault, {
+  controllerId: string
+  fingerprint: (purpose: "token" | "relay" | "code", value: Secret) => string
+  generate: (kind: "relay" | "virtual" | "code", telegramId?: string) => Secret
+  encrypt: (id: string, value: Secret) => Result<string>
+  decrypt: (id: string, ciphertext: string) => Result<Secret>
+}>()("gateway/Vault") {}
+
+export interface Payload {
+  chatId: string | null
+  units: number
+  body: NonNullable<RequestInit["body"]> | null
+}
+
+export class Telegram extends Context.Service<Telegram, {
+  verify: (token: Secret) => Result<{ id: string; username: string }>
+  send: (token: Secret, method: Method, payload: Payload) => Result<Response>
+}>()("gateway/Telegram") {}
+
+export interface Auth {
+  token: Secret
+  key: Secret | null
+}
+
+export interface Access {
+  botId: string
+  credentialId: string | null
+  token: Secret
+  botLimit: number
+  credentialLimit: number | null
+}
+
+export const Policy = Schema.Struct({
+  methods: Schema.Array(Method),
+  destinations: Schema.Literals(["any", "allowlist", "inherit"]),
+  chats: Schema.Array(Schema.String),
+  limit: Schema.Number,
+})
+export type Policy = typeof Policy.Type
+export type Mode = "relay" | "managed"
+export type RelayAuth = "token_only" | "key_required"
+export type CredentialKind = "relay" | "virtual"
+
+export interface BotRecord {
+  id: string
+  telegramId: string
+  username: string
+  mode: Mode
+  status: "pending" | "active" | "disabled" | "retired"
+  relayAuth: RelayAuth
+  policy: Policy
+  revision: number
+  replaces: string | null
+}
+
+export interface CredentialRecord {
+  id: string
+  label: string
+  kind: CredentialKind
+  status: "active" | "disabled" | "revoked"
+  botIds: readonly string[]
+  policy: Policy
+  revision: number
+  expiresAt: number | null
+  lastUsed: number | null
+}
+
+// All times use Unix milliseconds. IDs are opaque except for Telegram identities.
+export interface Activity {
+  requestId: string
+  at: number
+  botId: string | null
+  credentialId: string | null
+  method: Method | null
+  outcome: "accepted" | "rejected" | "denied" | "unknown" | "failed"
+  status: number
+  durationMs: number
+  category: string | null
+}
+
+export interface Audit {
+  actor: string
+  action: string
+  target: string
+  at: number
+}
+
+export interface Snapshot {
+  bots: readonly BotRecord[]
+  credentials: readonly CredentialRecord[]
+  today: number
+  failed: number
+}
+
+export interface Target { id: string; revision: number }
+export type AdminCommand =
+  | { op: "enroll"; mode: Mode; replace?: Target }
+  | { op: "approve" | "deny" | "retire" | "suspend" | "activate"; target: Target }
+  | { op: "auth"; target: Target; auth: RelayAuth }
+  | { op: "botPolicy"; target: Target; policy: Policy }
+  | { op: "issue"; kind: CredentialKind; label: string; bots: readonly Target[]; policy: Policy; expiresAt: number | null }
+  | { op: "rotate" | "revoke" | "disable" | "enable"; target: Target }
+  | { op: "credentialPolicy"; target: Target; policy: Policy; expiresAt: number | null; bots: readonly Target[] }
+
+export interface HistoryQuery {
+  offset: number
+  limit: number
+  botId?: string
+  credentialId?: string
+}
+
+export class Registry extends Context.Service<Registry, {
+  authenticate: (auth: Auth, method: Method) => Result<Access>
+  authorize: (auth: Auth, method: Method, chatId: string | null) => Result<Access>
+  enroll: (code: Secret, token: Secret) => Result<void>
+  claim: (code: Secret) => Result<Secret>
+  admin: (actor: string, command: AdminCommand) => Result<Secret | null>
+  snapshot: () => Result<Snapshot>
+  history: (query: HistoryQuery) => Result<readonly Activity[]>
+  audits: (offset: number, limit: number) => Result<readonly Audit[]>
+  record: (entry: Activity) => Result<void>
+  prune: () => Result<void>
+  ready: () => Result<void>
+}>()("gateway/Registry") {}
