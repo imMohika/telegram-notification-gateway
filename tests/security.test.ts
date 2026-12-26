@@ -26,6 +26,16 @@ describe("runtime secrets", () => {
     expect(JSON.stringify(value)).not.toContain(environment.TOKEN_HMAC_KEY_BASE64)
   })
 
+  test("missing keys fail without falling back to the host environment", async () => {
+    const layer = SettingsLive.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({
+      CONTROLLER_BOT_TOKEN: environment.CONTROLLER_BOT_TOKEN,
+      ADMIN_USER_IDS: environment.ADMIN_USER_IDS,
+    }))))
+    const failure = await Effect.runPromise(Effect.service(Settings).pipe(Effect.provide(layer), Effect.flip))
+    expect(failure.field).toBe("BOT_ENCRYPTION_KEY_BASE64")
+    expect(JSON.stringify(failure)).not.toContain(environment.CONTROLLER_BOT_TOKEN)
+  })
+
   for (const [field, value] of Object.entries({
     ADMIN_USER_IDS: "1,,2",
     BOT_ENCRYPTION_KEY_BASE64: "secret-invalid-key",

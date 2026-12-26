@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { Deferred, Effect, Exit, Fiber, FileSystem, Tracer } from "effect"
+import { SqlClient } from "effect/sql"
 import { handleRequest } from "../src/gateway/http.ts"
 import { GatewayError, Registry, Telegram } from "../src/services/contracts.ts"
 import { UploadDirectory } from "../src/telegram/index.ts"
@@ -203,4 +204,71 @@ test("unavailable policy storage fails closed and deadlines mark uncertain deliv
     const history = yield* fx.registry.history({ limit: 3, offset: 0 })
     expect(history).toHaveLength(1)
     expect(history[0]?.outcome).toBe("unknown")
+  }))))
+
+test("editing requires explicit permission and the same destination checks as sends", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* fixture
+    yield* provision(fx)
+    const bot = (yield* fx.registry.snapshot()).bots.find((b) => b.telegramId === "101")!
+    yield* fx.registry.admin("99", {
+      op: "botPolicy", target: bot, policy: { ...bot.policy, methods: [...bot.policy.methods, "editMessageText"] },
+    })
+    const edit = "/bot" + fixtureTokens.plain + "/editMessageText?text=edited"
+    expect((yield* fx.call(edit + "&chat_id=-10012345")).status).toBe(400)
+    expect((yield* fx.call(edit + "&chat_id=-123&message_id=12")).status).toBe(403)
+    expect((yield* fx.call(edit + "&inline_message_id=unknown")).status).toBe(400)
+    expect((yield* fx.call(edit + "&chat_id=-10012345&message_id=12")).status).toBe(200)
+    expect(fx.upstream.lastMethod).toBe("editMessageText")
+    expect(fx.upstream.calls).toBe(4)
+  }))))
+
+test("SQL failures do not expose diagnostics or turn confirmed sends into failures", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* fixture
+    const { virtual } = yield* provision(fx)
+    const path = "/bot" + virtual + "/sendMessage?chat_id=-10012345&text=sql-canary-text"
+    const sql = yield* Effect.service(SqlClient.SqlClient).pipe(Effect.provideContext(fx.context))
+    yield* sql`CREATE TRIGGER fail_activity BEFORE INSERT ON activity BEGIN
+      SELECT RAISE(ABORT, 'sql-canary-detail'); END`
+    expect((yield* fx.call(path)).status).toBe(200)
+    expect(fx.upstream.calls).toBe(4)
+    yield* sql`ALTER TABLE credentials RENAME TO unavailable_grants`
+    expect((yield* fx.call("/health/ready")).status).toBe(503)
+    expect((yield* fx.call("/health/live")).status).toBe(200)
+    const failed = yield* fx.call(path)
+    expect(failed.status).toBe(503)
+    expect(fx.upstream.calls).toBe(4)
+    const visible = telemetryDump(fx) + (yield* Effect.promise(() => failed.text()))
+    expect(visible.includes("Unable to persist gateway activity")).toBe(true)
+    expect(visible.includes("sql-canary")).toBe(false)
+    expect(visible.includes("no such table")).toBe(false)
+  }))))
+
+test("an uncertain media send releases uploaded content without a second attempt", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* fixture
+    const { virtual } = yield* provision(fx)
+    const data = new FormData()
+    data.set("chat_id", "-10012345")
+    data.set("document", new File(["media-canary-body"], "media-canary-name.txt"))
+    const req = new Request(fx.origin + "/bot" + virtual + "/sendDocument", { method: "POST", body: data })
+    let attempts = 0
+    const reply = yield* handleRequest(req).pipe(
+      Effect.provideService(Telegram, {
+        verify: () => Effect.die("unexpected enrollment"),
+        send: () => {
+          attempts++
+          return Effect.fail(new GatewayError({ kind: "Timeout" }))
+        },
+      }),
+      Effect.provideContext(fx.context),
+    )
+    expect(reply.status).toBe(504)
+    expect(attempts).toBe(1)
+    const files = yield* Effect.gen(function* () {
+      return yield* (yield* FileSystem.FileSystem).readDirectory(yield* UploadDirectory)
+    }).pipe(Effect.provideContext(fx.context))
+    expect(files).toEqual([])
+    expect(telemetryDump(fx).includes("media-canary")).toBe(false)
   }))))
