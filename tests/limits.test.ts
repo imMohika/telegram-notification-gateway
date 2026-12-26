@@ -1,14 +1,53 @@
 import { expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { SqliteClient } from "@effect/sql-sqlite-bun"
 import { Deferred, Effect, Fiber, Layer, Redacted, Result } from "effect"
+import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
+import { MigrationLive } from "../src/database/migrations.ts"
+import { VaultLive } from "../src/security/vault.ts"
+import { Settings } from "../src/services/contracts.ts"
 import { Limits, LimitsLive } from "../src/services/limits.ts"
+import { syntheticSettings } from "./registry.fixture.ts"
 
-const layer = Layer.merge(LimitsLive, TestClock.layer())
+const limitsLayer = (filename: string) => LimitsLive.pipe(
+  Layer.provideMerge([
+    MigrationLive.pipe(Layer.provideMerge(SqliteClient.layer({ filename, foreignKeys: true }))),
+    VaultLive.pipe(Layer.provide(Layer.succeed(Settings, syntheticSettings(filename)))),
+  ]),
+  Layer.provideMerge(TestClock.layer()),
+)
+const layer = limitsLayer(":memory:")
 const access = {
   botId: "bot", credentialId: "key", token: Redacted.make("fixture"),
   botLimit: 3, credentialLimit: 2,
 }
 const item = { chatId: "-100", units: 1, body: null }
+
+test("rolling reservations survive restart, hide destinations and fail closed on storage loss", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "limit-restart-"))
+  try {
+    const file = join(dir, "gateway.sqlite")
+    await Effect.runPromise(Effect.gen(function* () {
+      yield* (yield* Limits).reserve(access, { ...item, units: 2 })
+      const sql = yield* SqlClient.SqlClient
+      expect(yield* sql`SELECT bucket FROM rate_events WHERE instr(bucket, '-100') > 0`).toBeEmpty()
+    }).pipe(Effect.provide(limitsLayer(file))))
+    await Effect.runPromise(Effect.gen(function* () {
+      const send = (yield* Limits).reserve(access, item)
+      expect((yield* Effect.flip(send)).retryAfter).toBe(60)
+      yield* TestClock.adjust("1 minute")
+      yield* send
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`DROP TABLE rate_events`
+      expect((yield* Effect.flip(send)).kind).toBe("Unavailable")
+    }).pipe(Effect.provide(limitsLayer(file))))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test("reservation is atomic across concurrent calls and rolls over exactly", () =>
   Effect.runPromise(Effect.gen(function* () {

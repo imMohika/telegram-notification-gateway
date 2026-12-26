@@ -1,5 +1,7 @@
-import { Clock, Context, Effect, Layer, Option, Semaphore } from "effect"
-import { GatewayError, type Access, type Payload, type Result } from "./contracts.ts"
+import { Clock, Context, Effect, Layer, Option, Redacted, Semaphore } from "effect"
+import { SqlClient } from "effect/sql"
+import { protect } from "./registry/schema.ts"
+import { GatewayError, Vault, type Access, type Payload, type Result } from "./contracts.ts"
 
 const minute = 60_000
 const chatLimit = 20
@@ -19,34 +21,35 @@ export class Limits extends Context.Service<Limits, {
 }>()("gateway/Limits") {}
 
 export const LimitsLive = Layer.effect(Limits, Effect.gen(function* () {
-  const buckets = new Map<string, number[]>()
-  let sweptAt = 0
+  const sql = yield* SqlClient.SqlClient
+  const vault = yield* Vault
   const uploads = yield* Semaphore.make(4)
 
-  // The check and debit are a single synchronous step in this single-process runtime.
-  // A blocked destination must not consume the remaining capacity of another bucket.
+  // A transaction checks all windows before debiting any. Count units at the
+  // same instant together, including albums and concurrent requests.
   const charge = Effect.fnUntraced(function* (charges: readonly Charge[]) {
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - minute
-    if (sweptAt <= cutoff) {
-      sweptAt = now
-      for (const [key, entries] of buckets) {
-        if ((entries.at(-1) ?? 0) <= cutoff) buckets.delete(key)
-      }
-    }
     let wait = 0
-    const updates = new Map<string, number[]>()
     for (const { key, limit, units } of charges) {
       if (units > limit) return yield* new GatewayError({ kind: "Forbidden" })
-      const live = (buckets.get(key) ?? []).filter((at) => at > cutoff)
-      const expires = live[live.length + units - limit - 1]
-      if (expires !== undefined) wait = Math.max(wait, expires - cutoff)
-      for (let i = 0; i < units; i++) live.push(now)
-      updates.set(key, live)
+      const [row] = yield* sql`SELECT COALESCE(SUM(units), 0) AS total FROM rate_events
+        WHERE bucket = ${key} AND at > ${cutoff}`
+      const missing = Number(row?.total) + units - limit
+      if (missing <= 0) continue
+      const [expiry] = yield* sql<{ at: number }>`SELECT at FROM (
+        SELECT at, SUM(units) OVER (ORDER BY at) AS released
+        FROM rate_events WHERE bucket = ${key} AND at > ${cutoff}
+      ) WHERE released >= ${missing} ORDER BY at LIMIT 1`
+      if (!expiry) return yield* new GatewayError({ kind: "Unavailable" })
+      wait = Math.max(wait, expiry.at - cutoff)
     }
     if (wait > 0) return yield* retry(Math.ceil(wait / 1000))
-    for (const [key, live] of updates) buckets.set(key, live)
-  })
+    for (const { key, units } of charges) {
+      yield* sql`INSERT INTO rate_events(bucket, at, units) VALUES (${key}, ${now}, ${units})
+        ON CONFLICT (bucket, at) DO UPDATE SET units = units + excluded.units`
+    }
+  }, sql.withTransaction, protect)
 
   return Limits.of({
     reserve: (access, payload) => {
@@ -57,7 +60,8 @@ export const LimitsLive = Layer.effect(Limits, Effect.gen(function* () {
       }
       if (payload.chatId !== null && payload.units > 0) {
         charges.push({
-          key: "chat:" + access.botId + ":" + payload.chatId.toLowerCase(),
+          key: "chat:" + access.botId + ":" + vault.fingerprint("ownership",
+            Redacted.make("rate:" + payload.chatId.toLowerCase())),
           limit: chatLimit,
           units: payload.units,
         })

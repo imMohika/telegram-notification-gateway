@@ -82,7 +82,8 @@ function run<A, E>(
   const db = MigrationLive.pipe(Layer.provideMerge(SqliteClient.layer({ filename, foreignKeys: true })))
   const settings = Layer.succeed(Settings, { ...syntheticSettings(filename), ...overrides })
   const services = Layer.merge(IntakeLive, RegistryLive).pipe(
-    Layer.provideMerge([db, LimitsLive, TelegramLive, VaultLive]),
+    Layer.provideMerge(LimitsLive),
+    Layer.provideMerge([db, TelegramLive, VaultLive]),
     Layer.provide([FetchHttpClient.layer, settings]),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, hooks.fetch)),
   )

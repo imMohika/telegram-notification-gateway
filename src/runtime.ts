@@ -51,8 +51,8 @@ const MaintenanceLive = Layer.effectDiscard(Effect.gen(function* () {
 // Build the database, outbound adapter and rate windows once for both interfaces.
 export const ServicesLive = MaintenanceLive.pipe(
   Layer.provideMerge([InboxLive, ChannelsLive, IntakeLive]),
-  Layer.provideMerge([PushLive, RegistryLive, DeliveryLive, MessageOwnershipLive, ReportsLive]),
-  Layer.provideMerge([StorageLive, VaultLive, LimitsLive, TelegramLive]),
+  Layer.provideMerge([PushLive, RegistryLive, DeliveryLive, MessageOwnershipLive, ReportsLive, LimitsLive]),
+  Layer.provideMerge([StorageLive, VaultLive, TelegramLive]),
   Layer.provideMerge([BunServices.layer, FetchHttpClient.layer]),
 )
 
