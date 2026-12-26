@@ -25,6 +25,7 @@ export const adminMigration = Effect.gen(function* () {
     fingerprint TEXT PRIMARY KEY, actor TEXT NOT NULL, intent TEXT NOT NULL, expiresAt INTEGER NOT NULL
   ) STRICT`
   yield* sql`CREATE TABLE diagnostic_results (
-    id TEXT PRIMARY KEY, botId TEXT NOT NULL, actor TEXT NOT NULL, at INTEGER NOT NULL, summary TEXT NOT NULL
+    id TEXT PRIMARY KEY, botId TEXT NOT NULL, credentialId TEXT, actor TEXT NOT NULL, at INTEGER NOT NULL,
+    summary TEXT NOT NULL, channel TEXT, eventId TEXT
   ) STRICT`
 })

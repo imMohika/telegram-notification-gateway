@@ -1,3 +1,8 @@
+import { Diagnostics } from "../src/services/diagnostics.ts"
+import { diagnostics } from "../src/controller/diagnostics.ts"
+import { records } from "../src/database/records.ts"
+import { setNetworks } from "../src/services/networks.ts"
+import { Settings } from "../src/services/contracts.ts"
 import { expect, test } from "bun:test"
 import { Context, Effect, Fiber, Redacted } from "effect"
 import { SqlClient } from "effect/sql"
@@ -421,4 +426,77 @@ test("an edit locks out concurrent edits and stale presses, and only a definite 
     expect(result.headers.get("x-gateway-callbacks")).toBe("inactive")
     yield* click(handle, 4)
     expect((yield* channels.status(recipient)).pending).toBe(1)
+  }))))
+
+test("owner delivery diagnostics require confirmation and leave the live poll and webhook intact", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { fx, bot, item, root, click } = yield* setup()
+    const before = fx.upstream.calls
+    const hook = fx.upstream.hooks.get(bot.telegramId)
+    const start = yield* screen(fx, diagnostics(bot, item!.id, home()))
+    const chooseId = yield* choose(fx, start, "Choose destination")
+    const selected = yield* screen(fx, chooseId.input!(String(chat)))
+    const review = yield* choose(fx, selected, "Test delivery")
+    expect(review.text).toContain("one real test")
+    expect(fx.upstream.calls).toBe(before)
+    const sent = yield* choose(fx, review, "Confirm")
+    expect(sent.text).toContain("Test delivered")
+    expect(fx.upstream.calls).toBe(before + 1)
+    yield* click(fx.upstream.lastHandle, 27)
+    const waiting = yield* choose(fx, sent, "‹ Back")
+    expect(waiting.text).toContain("Click · poll")
+    const update = yield* fx.call(root + "/getUpdates")
+    const delivered = yield* Effect.promise(() => update.json() as Promise<{ result: unknown[] }>)
+    expect(delivered.result.length).toBe(1)
+    yield* fx.call(root + "/getUpdates?offset=2")
+    const after = yield* choose(fx, waiting, "Refresh")
+    expect(after.text).toContain("Click · delivered")
+    const checked = yield* choose(fx, after, "Check Telegram")
+    expect(checked.text).toContain("Authentication verified")
+    expect(checked.text).toContain("Gateway webhook")
+    expect(checked.text).toContain("Posting · Unavailable")
+    expect(fx.upstream.hooks.get(bot.telegramId) === hook).toBeTrue()
+    const telemetry = fx.logs.join("\n") + JSON.stringify(fx.spans.map((s) => Array.from(s.attributes.entries())))
+    for (const canary of [fixtureTokens.managed, hook!.url, hook!.secret_token, "Gateway delivery test", "tng-test."]) {
+      expect(telemetry.includes(canary)).toBeFalse()
+    }
+  }))))
+
+test("relay diagnostics are private, token-bound, one-use and reject changed policy", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { fx, bot, item } = yield* setup("keyed")
+    const diagnostics = Context.get(fx.context, Diagnostics)
+    const inspect = diagnostics.inspect(actor, bot.id, item!.id, String(chat))
+    expect((yield* Effect.flip(diagnostics.inspect("333", bot.id, item!.id, null))).kind).toBe("Forbidden")
+    const { intent } = yield* inspect
+    const issue = Effect.gen(function* () {
+      const code = yield* diagnostics.run(actor, intent)
+      if (typeof code === "string") return yield* Effect.die("Missing setup code")
+      return { authorization: "Bearer " + Redacted.value(code) }
+    })
+    const before = fx.upstream.calls
+    const bad = yield* issue
+    const check = (headers: { authorization: string }, token = fixtureTokens.keyed) =>
+      fx.call("/exchange/diagnostics", post({ token }, headers))
+    expect((yield* check(bad, fixtureTokens.plain)).status).toBe(401)
+    expect((yield* check(bad)).status).toBe(401)
+    expect(fx.upstream.calls).toBe(before)
+    const code = yield* issue
+    expect((yield* check(code)).status).toBe(200)
+    expect((yield* check(code)).status).toBe(401)
+    expect((yield* inspect).result).toContain("Authentication verified")
+    const stale = yield* issue
+    yield* fx.registry.admin(actor, { op: "suspend", target: target(bot) })
+    expect((yield* check(stale)).status).toBe(409)
+    expect(fx.logs.some((s) => s.includes(code.authorization) || s.includes(fixtureTokens.keyed))).toBeFalse()
+  }))))
+
+test("an open poll loses access after a network restriction changes", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { fx, root, item } = yield* setup()
+    const watch = yield* fx.call(root + "/getUpdates?timeout=3").pipe(Effect.forkChild)
+    yield* Effect.sleep(90)
+    yield* setNetworks(yield* records.pipe(Effect.provideContext(fx.context)), Context.get(fx.context, Settings))(
+      actor, "credential", item!, ["192.0.2.0/24"])
+    expect((yield* Fiber.join(watch)).status).toBe(403)
   }))))

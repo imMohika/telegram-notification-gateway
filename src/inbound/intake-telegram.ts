@@ -13,7 +13,7 @@ const success = Schema.Struct({ ok: Schema.Literal(true), result: Schema.Literal
 export const webhookAdmin = Effect.gen(function* () {
   const client = HttpClient.withScope(yield* HttpClient.HttpClient)
   const call = Effect.fn("Intake.telegram")(function* (
-    token: Secret, method: "getWebhookInfo" | "setWebhook" | "deleteWebhook", body: object,
+    token: Secret, method: "getChatMember" | "getWebhookInfo" | "setWebhook" | "deleteWebhook", body: object,
   ) {
     if (!validToken(Redacted.value(token))) return yield* invalid()
     yield* Effect.annotateCurrentSpan("telegram.method", method)
@@ -32,6 +32,17 @@ export const webhookAdmin = Effect.gen(function* () {
       catch: upstream,
     })
     const json = yield* strictJson(text)
+    if (method === "getChatMember") {
+      const { result } = yield* Schema.decodeUnknownEffect(Schema.Struct({
+        ok: Schema.Literal(true), result: Schema.Struct({
+          status: Schema.String, can_post_messages: Schema.optionalKey(Schema.Boolean),
+          can_send_messages: Schema.optionalKey(Schema.Boolean),
+        }),
+      }))(json)
+      const allowed = result.can_post_messages ?? result.can_send_messages
+      return Redacted.make(result.status === "kicked" || result.status === "left" || allowed === false ? "Denied"
+        : allowed === true || result.status === "creator" ? "Allowed" : "Unverified")
+    }
     if (method !== "getWebhookInfo") {
       yield* Schema.decodeUnknownEffect(success)(json)
       return Redacted.make("")
@@ -50,6 +61,9 @@ export const webhookAdmin = Effect.gen(function* () {
   )
 
   return {
+    rights: (token: Secret, chatId: string, userId: string) => call(token, "getChatMember", {
+      chat_id: chatId, user_id: Number(userId),
+    }).pipe(Effect.map(Redacted.value)),
     inspect: (token: Secret) => call(token, "getWebhookInfo", {}),
     install: (token: Secret, url: Secret, header: Secret) => call(token, "setWebhook", {
       url: Redacted.value(url), secret_token: Redacted.value(header),

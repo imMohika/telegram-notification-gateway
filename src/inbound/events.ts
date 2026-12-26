@@ -173,6 +173,10 @@ export function routing(sql: SqlClient.SqlClient, vault: Vault["Service"]) {
       ...identity, ciphertext, query, method: button.method, threadId: button.threadId, answerBy: now + answerWindow,
       state: grant.mode === "poll" ? "poll" : "ready", nextAt: now, expiresAt: now + day,
     })}`
+    if (event.callback_query.data.startsWith("tng-test.")) {
+      yield* sql`UPDATE diagnostic_results SET eventId = ${id} WHERE id = ${event.callback_query.data.slice(9)}
+        AND channel = ${channel} AND eventId IS NULL`
+    }
     return { id, wait: canAnswer, mode: grant.mode }
   }, sql.withTransaction, protect)
 

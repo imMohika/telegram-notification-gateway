@@ -1,3 +1,4 @@
+import { Diagnostics } from "../services/diagnostics.ts"
 import { Effect, Redacted, Schema } from "effect"
 import { Channels } from "../inbound/channels.ts"
 import { BotToken, validToken } from "../security/vault.ts"
@@ -53,6 +54,11 @@ export const exchange = Effect.fnUntraced(function* (request: Request, url: URL)
   yield* limits.exchange
   const code = yield* bearer(request.headers)
   if (!code) return yield* unauthorized()
+  if (url.pathname === "/exchange/diagnostics") {
+    const input = yield* exchangeInput(yield* readJson(request)).pipe(Effect.mapError(bad))
+    yield* (yield* Diagnostics).exchange(code, Redacted.make(input.token))
+    return Response.json({ ok: true, result: true })
+  }
   if (url.pathname === "/exchange/webhooks") {
     const key = yield* (yield* Channels).exchange(code, yield* readJson(request))
     return Response.json({ ok: true, result: { signing_key: Redacted.value(key) } })

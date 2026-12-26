@@ -41,7 +41,7 @@ const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity,
   }
   if (url.pathname.startsWith("/telegram/")) return yield* receive(request)
   if (url.pathname === "/exchange/intake") return yield* (yield* Intake).exchange(request)
-  if (["/exchange/bots", "/exchange/credentials", "/exchange/webhooks"].includes(url.pathname)) {
+  if (["/exchange/bots", "/exchange/credentials", "/exchange/webhooks", "/exchange/diagnostics"].includes(url.pathname)) {
     return yield* exchange(request, url)
   }
 
