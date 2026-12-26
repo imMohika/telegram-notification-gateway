@@ -1,6 +1,6 @@
 # Implementation checklist
 
-[The specification](./SPEC.md) defines the release contract. All local gates passed. The live pilot and the review of its results remain open. Automated tests use synthetic credentials and a local Telegram double.
+[The specification](./SPEC.md) defines the release contract. The local gates, [live Telegram pilot](./deploy/pilot.md#live-pilot-record-26-december-2026) and operational review passed. Automated tests use synthetic credentials and a local Telegram double.
 
 ## 0. Repository scaffold
 
@@ -103,7 +103,7 @@
 
 Each client used a local Telegram double for `getMe`, `sendMessage`, a multipart document, a Telegram 429 and a local denial. The double checked the outgoing bot token without printing it.
 
-- A clean checkout passed `bun install --frozen-lockfile` and `bun run check` with Bun 1.4.3. This covers strict TypeScript and 152 tests across 24 files, including the grammY 1.48.1 cases. The standalone CLI build also passed.
+- A clean checkout passed `bun install --frozen-lockfile` and `bun run check` with Bun 1.4.3. This covers strict TypeScript and 183 tests across 31 files, including the grammY 1.48.1 cases. The standalone CLI build also passed.
 - The same command exercises the independent Bun Fetch client in all four configurations.
 - An isolated Docker rehearsal covered Caddy TLS, private health endpoints, secret handling in proxy failures and a SQLite snapshot and restore. The [operator guide](./deploy/README.md) gives the commands.
 
@@ -117,5 +117,6 @@ Each client used a local Telegram double for `getMe`, `sendMessage`, a multipart
 - [x] Pass the client matrix. Document any client-specific URL or header configuration.
 - [x] Demonstrate all [release criteria](./SPEC.md#release-criteria) on a fresh checkout with a frozen lockfile. Confirm default tests require no live credentials.
 - [x] Rehearse approval, a restricted send, denial, rotation, revocation and recovery through the controller against an isolated deployment.
-- [ ] Run a separate authorized live pilot with disposable bots and a private test chat. Verify returned message IDs, actual delivery, the native keyboards and private owner notices. Confirm button intake, both delivery modes, a custom answer and disconnection using a disposable notification bot. Record outcomes without retaining credentials.
-- [ ] Review the operational defaults with pilot results. Record any intentional compatibility limits before release.
+- [x] Run a separate authorized live pilot with disposable bots and a private test chat. Verify returned message IDs, actual delivery, the native keyboards and private owner notices. Confirm button intake, both delivery modes, a custom answer and disconnection using a disposable notification bot. Record outcomes without retaining credentials.
+- [x] Verify the private management keyboard after pairing. Confirm **Settings** and **‹ Back** with the disposable controller.
+- [x] Review the operational defaults with pilot results. Record any intentional compatibility limits before release.

@@ -27,11 +27,19 @@ bun run pilot run
 
 1. Send the printed `/start` command to the controller **in private**. Include the one-time code. If Telegram shows a Start button, press it first.
 2. Send the second printed command to the private group from the same account. Pairing expires after ten minutes. The runner checks the group and all three bot memberships.
-3. When the pilot announces readiness, send `/start` again in private. Check the controller menu. Leave settings unchanged during the run.
+3. After provisioning, the controller replies to your private pairing command with an inline management keyboard. Look under its **Notification gateway · Online** message. Check **Settings** and **‹ Back**. Leave settings unchanged during the run.
 4. Check the delivered document, blue gradient image, two-document album and relay notification. Check each keyboard as it arrives. Tap **Check polling**, **Check webhook**, **Check retry** and **Check relay** once each when prompted. Each step allows two minutes. Wait for the pilot to remove the keyboard before continuing.
 5. Look for custom feedback on the polling and relay clicks. Look for an expiry notice from the controller in private chat at the end. Note any missing messages or UI discrepancies separately from the automated results.
 
 For a longer inspection, run `bun run pilot up` in the foreground. Use `bun run pilot test` once in another terminal when ready. Run `bun run pilot down` from that terminal to request shutdown. Watch the foreground terminal for the result and cleanup. The control file in `.cache/pilot/control.sqlite` holds a PID, a random session ID and state flags. It has no management listener. A session expires after 45 minutes.
+
+## Check just the controller
+
+Run `bun run pilot menu` with a disposable, idle controller token. This command polls one bot. It never opens a tunnel, installs a webhook or sends a group message. It starts with an empty temporary database. Expect zero bots and credentials. The displayed `https://pilot.invalid` address is a placeholder.
+
+Send the printed `/start` command privately. Tap **Settings** under the reply. Tap **‹ Back** within five minutes. The command checks that Telegram returned both the settings page and the home keyboard. It stops after that round trip and leaves the full pilot report untouched.
+
+Telegram keeps old messages after a pilot stops. The old buttons no longer work. In a running deployment, use `/start` to open a fresh menu. The controller accepts only configured accounts in private chat.
 
 ## What the pilot checks
 
@@ -50,3 +58,21 @@ Review `.cache/pilot/report.json`. Check the start time, `scenariosPassed`, `com
 A power loss or forced termination can prevent cleanup and leave a previous report in place. If shutdown was interrupted or any webhook reads `unverified`, check the disposable bots before reuse. Use [deleteWebhook](https://core.telegram.org/bots/api#deletewebhook) only for a known pilot hook. Preserve pending updates. If in doubt, retire the disposable bots through BotFather. Check for leftover pilot processes and temporary `tng-pilot-` or `tng-tunnel-` directories owned by this run. Never remove another session's data. A live or inaccessible PID blocks takeover.
 
 If setup fails, check that the PC can reach Telegram and Cloudflare and that the new hostnames resolve to public addresses. The production callback sender checks DNS and verifies TLS for every attempt. Keep those checks enabled. Quick Tunnels are for temporary testing.
+
+## Live pilot record, 26 December 2026
+
+The authorized local run passed 24 automated checks against Telegram. Two managed credentials shared a sender. A relay used a separate bot and a required key. Both senders could address only the private group. The operator confirmed the delivered files, album, notification, four inline keyboards, polling and relay feedback, and the private expiry notice.
+
+| Check | Observation |
+| --- | --- |
+| Authorization | The gateway rejected a missing relay key and out-of-scope access. A different credential could neither edit the keyboard nor answer the click. |
+| Polling | Managed and relay clicks reached their own inboxes. Advancing each offset cleared its event. Telegram accepted the custom answers. The gateway refused repeats. |
+| Webhook | The consumer verified the signature. A deliberate 503 resulted in another verified attempt with the same ID and payload. |
+| Cleanup | Telegram confirmed both webhook URLs were empty. Both tunnel processes exited. No temporary database directory or active control session remained. |
+| Controller | Pairing consumed the first private command. The operator saw no management keyboard. The pilot now passes that update to the normal controller handler. A separate live controller check confirmed the home keyboard, **Settings** and **‹ Back**. |
+
+### Operational review
+
+Keep keyed relay access, explicit callback activation, group allowlists, user restrictions and single-use buttons as the safe starting point for this workflow. All four clicks arrived well within the one-hour lifetime. The first retry recovered from the simulated outage. Keep the five-second initial delay and the current retry limits. The consumer still needs durable deduplication. Keep automatic shutdown and verify both webhook removals.
+
+The pilot covered one group and one operator. It cannot establish production capacity, latency targets or the reliability of temporary tunnels. Button timings include the operator's response time. The live relay used a bearer key. Token-only relay and the path prefix have offline compatibility coverage. A receiver still trusts the gateway for Telegram provenance.

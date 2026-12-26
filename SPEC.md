@@ -1,6 +1,6 @@
 # Telegram Notification Gateway specification
 
-**Release target** — v1.2 · **Status** — Implemented and verified offline. Live pilot pending.
+**Release target** — v1.2 · **Status** — Verified offline and in a [live Telegram pilot](./deploy/pilot.md#live-pilot-record-26-december-2026).
 
 This document defines the intended behavior. [CHECKLIST.md](./CHECKLIST.md) tracks delivery. Examples use synthetic placeholders. The [operator guide](./deploy/README.md) covers deployment and recovery. The [README](./README.md) includes setup and SDK examples.
 
