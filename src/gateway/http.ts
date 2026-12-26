@@ -1,12 +1,29 @@
 import { Clock, Effect, Layer } from "effect"
 import { HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse, type HttpServerError } from "effect/http"
-import { GatewayError, Registry, Telegram, type Activity } from "../services/contracts.ts"
+import { GatewayError, Registry, type Activity, type Auth, type Method, type Payload } from "../services/contracts.ts"
+import { Delivery } from "../services/delivery.ts"
+import { Reports } from "../services/reports.ts"
+import { MessageOwnership } from "../services/ownership.ts"
+import { applyPolicy } from "../services/policy.ts"
+import { sendAuthorized } from "./queued.ts"
 import { Limits } from "../services/limits.ts"
 import { mediaType, parsePayload } from "../telegram/index.ts"
 import { exchange, parseRoute } from "./request.ts"
 import { localFailure, protectResponse } from "./response.ts"
 
 const unavailable = () => new GatewayError({ kind: "Unavailable" })
+
+const prepareSend = Effect.fnUntraced(function* (auth: Auth, method: Method, input: Payload) {
+  const access = yield* (yield* Registry).authorize(auth, method, input.chatId)
+  let payload = input
+  if (method === "editMessageText") {
+    if (!input.chatId || !input.messageId) return yield* new GatewayError({ kind: "BadRequest" })
+    const threadId = yield* (yield* MessageOwnership).check(access, input.chatId, input.messageId)
+    if (threadId !== null) payload = { ...input, threadId }
+  }
+  const authorized = yield* applyPolicy(access.botPolicy, access.credentialPolicy, method, payload)
+  return { access, authorized }
+})
 
 const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity) {
   const url = new URL(request.url)
@@ -21,7 +38,6 @@ const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity)
 
   const registry = yield* Registry
   const limits = yield* Limits
-  const telegram = yield* Telegram
   const { auth, method } = yield* parseRoute(url.pathname, request)
   entry.method = method
   const identity = yield* registry.authenticate(auth, method)
@@ -31,12 +47,23 @@ const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity)
   const deliver = Effect.scoped(Effect.gen(function* () {
     const payload = yield* parsePayload(request, method)
     // A grant may have been revoked while the body was still uploading.
-    const access = yield* registry.authorize(auth, method, payload.chatId)
-    yield* limits.reserve(access, payload)
-    entry.outcome = "unknown"
-    const response = yield* telegram.send(access.token, method, payload)
-    entry.outcome = (response.telegramOk ?? response.ok) ? "accepted" : "rejected"
-    return response
+    const { access, authorized } = yield* prepareSend(auth, method, payload)
+    if (identity.botId !== access.botId || identity.credentialId !== access.credentialId) {
+      return yield* new GatewayError({ kind: "Unauthorized" })
+    }
+    const delivery = yield* Delivery
+    // Hashing a multipart upload can take time. Recheck grants after reservation.
+    const recheck = Effect.gen(function* () {
+      const latest = yield* prepareSend(auth, method, payload)
+      if (access.botId !== latest.access.botId || access.credentialId !== latest.access.credentialId) {
+        return yield* new GatewayError({ kind: "Unauthorized" })
+      }
+      return latest
+    })
+    const send = request.headers.has("idempotency-key")
+      ? recheck.pipe(Effect.flatMap((latest) => sendAuthorized(latest.access, method, latest.authorized, entry)))
+      : sendAuthorized(access, method, authorized, entry)
+    return yield* delivery.submit({ request, auth, access, method, payload, entry }, send, recheck)
   }))
   const multipart = mediaType(request) === "multipart/form-data"
   return yield* multipart ? limits.withUploadSlot(deliver) : deliver
@@ -57,7 +84,10 @@ const finish = Effect.fnUntraced(function* (entry: Activity) {
   yield* Effect.annotateCurrentSpan(fields)
   yield* Effect.logInfo("Gateway request completed").pipe(Effect.annotateLogs(fields))
   // Unauthenticated traffic belongs in sanitized telemetry, not the SQLite write queue.
-  if (!entry.botId) return
+  if (!entry.botId) {
+    if (entry.status === 401 || entry.status === 403) yield* (yield* Reports).refusal
+    return
+  }
   // A failed activity write after a send must never induce the caller to send twice.
   yield* registry.record(entry).pipe(Effect.catchCause(() =>
     Effect.logError("Unable to persist gateway activity")))

@@ -10,7 +10,11 @@ import { GatewayLive } from "./gateway/http.ts"
 import { SafeTracingLive } from "./security/tracing.ts"
 import { VaultLive } from "./security/vault.ts"
 import { Registry, Settings } from "./services/contracts.ts"
+import { DeliveryLive, DeliveryWorkerLive } from "./services/delivery.ts"
 import { LimitsLive } from "./services/limits.ts"
+import { MessageOwnershipLive } from "./services/ownership.ts"
+import { ReportsLive } from "./services/reports.ts"
+import { NoticesLive } from "./services/notices.ts"
 import { RegistryLive } from "./services/registry.ts"
 import { clearAbandonedUploads, TelegramLive, UploadDirectory } from "./telegram/index.ts"
 
@@ -41,7 +45,7 @@ const MaintenanceLive = Layer.effectDiscard(Effect.gen(function* () {
 
 // Build the database, outbound adapter and rate windows once for both interfaces.
 export const ServicesLive = MaintenanceLive.pipe(
-  Layer.provideMerge(RegistryLive),
+  Layer.provideMerge([RegistryLive, DeliveryLive, MessageOwnershipLive, ReportsLive]),
   Layer.provideMerge([StorageLive, VaultLive, LimitsLive, TelegramLive]),
   Layer.provideMerge([BunServices.layer, FetchHttpClient.layer]),
 )
@@ -60,7 +64,7 @@ const ListenerLive = Layer.unwrap(Effect.gen(function* () {
 
 export const HttpLive = GatewayLive.pipe(Layer.provideMerge(ListenerLive))
 
-export const ApplicationLive = Layer.merge(HttpLive, ControllerLive).pipe(
+export const ApplicationLive = Layer.mergeAll(HttpLive, ControllerLive, DeliveryWorkerLive, NoticesLive).pipe(
   Layer.provide(ServicesLive),
   Layer.provide(SettingsLive),
   Layer.provide(SafeTracingLive),

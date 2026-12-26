@@ -218,9 +218,12 @@ test("editing requires explicit permission and the same destination checks as se
     expect((yield* fx.call(edit + "&chat_id=-10012345")).status).toBe(400)
     expect((yield* fx.call(edit + "&chat_id=-123&message_id=12")).status).toBe(403)
     expect((yield* fx.call(edit + "&inline_message_id=unknown")).status).toBe(400)
+    expect((yield* fx.call(edit + "&chat_id=-10012345&message_id=12")).status).toBe(403)
+    expect(fx.upstream.calls).toBe(3)
+    expect((yield* fx.call("/bot" + fixtureTokens.plain + "/sendMessage?chat_id=-10012345&text=first")).status).toBe(200)
     expect((yield* fx.call(edit + "&chat_id=-10012345&message_id=12")).status).toBe(200)
     expect(fx.upstream.lastMethod).toBe("editMessageText")
-    expect(fx.upstream.calls).toBe(4)
+    expect(fx.upstream.calls).toBe(5)
   }))))
 
 test("SQL failures do not expose diagnostics or turn confirmed sends into failures", () =>

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-bun"
 import { Effect, Exit, Redacted } from "effect"
 import { SqlClient } from "effect/sql"
+import { activityMigration } from "../src/database/activity-migration.ts"
 import { MigrationLive } from "../src/database/migrations.ts"
 import { registryMigration } from "../src/database/registry-migration.ts"
 import { Registry } from "../src/services/contracts.ts"
@@ -28,7 +29,11 @@ test("migrations upgrade a previous schema, preserve its rows and run once per v
   withFiles(async (file) => {
     await Effect.runPromise(Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord({ "0001_registry": registryMigration }) })
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord({
+        "0001_registry": registryMigration, "0002_activity": activityMigration,
+      }) })
+      yield* sql`INSERT INTO activity (requestId, at, outcome, status, durationMs)
+        VALUES ('retained', 101, 'denied', 401, 2)`
       yield* sql`INSERT INTO exchanges (id, fingerprint, purpose, actor, intent, expiresAt)
         VALUES ('fixture', 'unused', 'enroll', '1', '{}', 55)`
     }).pipe(Effect.provide(SqliteClient.layer({ filename: file, foreignKeys: true }))))
@@ -38,9 +43,10 @@ test("migrations upgrade a previous schema, preserve its rows and run once per v
         yield* (yield* Registry).ready()
         expect(yield* sql`PRAGMA foreign_keys`).toEqual([{ foreign_keys: 1 }])
         expect(yield* sql`PRAGMA journal_mode`).toEqual([{ journal_mode: "wal" }])
+        expect(yield* sql`SELECT requestId FROM activity`).toEqual([{ requestId: "retained" }])
         expect(yield* sql`SELECT id FROM exchanges`).toEqual([{ id: "fixture" }])
         expect(yield* sql`SELECT migration_id FROM effect_sql_migrations ORDER BY migration_id`)
-          .toEqual([{ migration_id: 1 }, { migration_id: 2 }])
+          .toEqual([{ migration_id: 1 }, { migration_id: 2 }, { migration_id: 3 }, { migration_id: 4 }])
       }), file)
     }
   }))
@@ -120,7 +126,7 @@ test("removing an administrator on restart invalidates their pending enrollment 
   }))
 
 
-test("a failed migration rolls back schema changes and does not mark either version complete", () =>
+test("a failed migration rolls back schema changes and does not mark any version complete", () =>
   Effect.runPromise(Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     // An unexpected pre-existing table conflicts with the second migration.
@@ -131,5 +137,5 @@ test("a failed migration rolls back schema changes and does not mark either vers
     expect(yield* sql`SELECT name FROM sqlite_schema WHERE name = 'bots'`).toBeEmpty()
     yield* sql`DROP TABLE activity`
     yield* Effect.void.pipe(Effect.provide(MigrationLive))
-    expect(yield* sql`SELECT migration_id FROM effect_sql_migrations`).toHaveLength(2)
+    expect(yield* sql`SELECT migration_id FROM effect_sql_migrations`).toHaveLength(4)
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:", foreignKeys: true })))))

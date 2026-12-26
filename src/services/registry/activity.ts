@@ -24,7 +24,7 @@ export const activity = (db: Records) => {
     }
     const [counts] = yield* sql<{ today: number; failed: number }>`SELECT
         count(*) FILTER (WHERE outcome = 'accepted' AND method LIKE 'send%') AS today,
-        count(*) FILTER (WHERE outcome <> 'accepted') AS failed
+        count(*) FILTER (WHERE outcome IN ('failed', 'denied', 'rejected', 'unknown')) AS failed
       FROM activity WHERE at >= ${midnight}`
     return {
       bots,
@@ -68,6 +68,7 @@ export const activity = (db: Records) => {
     yield* sql`DELETE FROM exchanges WHERE expiresAt <= ${now}`
     yield* sql`DELETE FROM candidates WHERE expiresAt <= ${now}`
     yield* sql`DELETE FROM activity WHERE at < ${now - 30 * day}`
+    yield* sql`DELETE FROM message_owners WHERE sentAt <= ${now - 30 * day}`
     yield* sql`DELETE FROM audit WHERE at < ${now - 90 * day}`
   }, sql.withTransaction, protect)
 

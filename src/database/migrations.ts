@@ -3,6 +3,8 @@ import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { registryMigration } from "./registry-migration.ts"
 import { activityMigration } from "./activity-migration.ts"
+import { deliveryMigration } from "./delivery-migration.ts"
+import { operationsMigration } from "./operations-migration.ts"
 
 export const MigrationLive = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -13,6 +15,8 @@ export const MigrationLive = Layer.effectDiscard(
       loader: SqliteMigrator.fromRecord({
         "0001_registry": registryMigration,
         "0002_activity": activityMigration,
+        "0003_delivery": deliveryMigration,
+        "0004_operations": operationsMigration,
       }),
     })
   }),
