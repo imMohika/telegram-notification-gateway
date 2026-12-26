@@ -15,7 +15,7 @@ The gateway registers an opaque HTTPS URL with an independent secret token. It r
 
 ## Exchange a relay intake code
 
-An owner confirmation issues a single-use code for one exact bot and operation. An unredeemed code leaves the installed webhook in place. A new code supersedes the previous one. Pass the code privately to the holder of the approved relay token.
+An owner confirmation issues a single-use code for one exact bot and operation. An unredeemed code leaves the installed webhook in place. A new code supersedes the previous one. Choose **Connect callbacks** or **Disconnect callbacks** and enter the approved token in the Mini App. Alternatively, pass the code privately to the holder of the approved relay token.
 
 Use `bun run tng intake --origin https://telegram.example.com` and follow the hidden prompts. For a direct HTTP exchange, within five minutes send this request to the gateway over HTTPS. Disable redirects and request logging. Supply the values from protected inputs. Keep the bot token out of Telegram chat and shell history.
 

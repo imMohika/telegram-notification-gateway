@@ -15,14 +15,16 @@ const owner = Effect.gen(function* () {
   return { actor, intake: intake.value, channels: channels.value, origin: settings.publicOrigin }
 })
 
-function exchange(code: Secret, origin: string, kind: "intake" | "webhooks", next: Step) {
+function exchange(code: Secret, origin: string, kind: "intake" | "webhook", next: Step, id: string, action: string) {
   const guide = kind === "intake"
     ? 'Send JSON {"token":"<approved bot token>"}. The gateway uses the token once. Never paste it here.'
     : 'Send JSON {"url":"https://your.example/events"}. Store result.signing_key immediately. The key appears once. Keep the URL and key out of chat.'
   return {
+    miniApp: { text: action, url: origin + "/miniapp/" + kind + "/" + id },
     text: [
       "One-time setup code · expires in 5 minutes",
-      "POST " + origin + "/exchange/" + kind,
+      "Tap " + action + " to complete the reviewed change privately in Telegram. Or use the HTTPS exchange below.",
+      "POST " + origin + "/exchange/" + (kind === "intake" ? "intake" : "webhooks"),
       "Use the code as a bearer token over HTTPS. " + guide,
     ].join("\n\n"),
     rows: [[button("Refresh status", next)]],
@@ -35,8 +37,9 @@ export const intakeMenu = Effect.fn("controller.intake")(function* (bot: BotReco
   const state = yield* intake.status(bot.id)
   const self = intakeMenu(bot, cancel)
   const change = (enable: boolean): Step => Effect.gen(function* () {
-    const code = yield* intake.configure(actor, target(bot), enable, state.revision)
-    if (code) return exchange(code, origin, "intake", self)
+    const id = crypto.randomUUID()
+    const code = yield* intake.configure(actor, target(bot), enable, state.revision, id)
+    if (code) return exchange(code, origin, "intake", self, id, enable ? "Connect callbacks" : "Disconnect callbacks")
     return yield* self
   }).pipe(Effect.catchIf((error) => error.kind === "Forbidden", () => Effect.succeed({
     text: "Setup refused. Check for an existing Telegram webhook. The gateway leaves unrelated webhooks in place.",
@@ -127,8 +130,9 @@ export const deliveryMenu = Effect.fn("controller.callbackDelivery")(function* (
   const self = deliveryMenu(bot, credentialId, cancel)
   const rules = state.rules ?? { users: null, singleUse: true, ttl: 3600 }
   const save = (mode: Mode | "off"): Save => (value) => Effect.gen(function* () {
-    const code = yield* channels.configure(actor, state.target, mode, value)
-    return code ? exchange(code, origin, "webhooks", self) : yield* self
+    const id = crypto.randomUUID()
+    const code = yield* channels.configure(actor, state.target, mode, value, id)
+    return code ? exchange(code, origin, "webhook", self, id, "Set up webhook") : yield* self
   })
   const rows: Button[][] = []
   if (state.pollingAllowed) rows.push([button("Long polling", chooseUsers("poll", rules, save("poll"), self))])

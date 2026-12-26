@@ -2,7 +2,7 @@ import { Context, DateTime, Effect, Schema } from "effect"
 import { ChatIds, CredentialLabel, Rate } from "../services/contracts.ts"
 import { describeRules, intersectRules } from "../services/policy.ts"
 import type {
-  BotRecord, CredentialRecord, GatewayError, Policy, Registry, Secret, Settings, Target,
+  BotRecord, ControllerTool, CredentialRecord, GatewayError, Policy, Registry, Secret, Settings, Target,
 } from "../services/contracts.ts"
 
 export class Operator extends Context.Service<Operator, string>()("controller/Operator") {}
@@ -25,6 +25,9 @@ export interface Page {
   text: string
   rows: readonly (readonly Button[])[]
   code?: Secret
+  miniApp?: { text: string; url: string }
+  tool?: ControllerTool
+  command?: string
   example?: string
   picker?: Picker
   input?: (value: string) => Step

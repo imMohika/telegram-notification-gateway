@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Permissions · Notification gateway</title>
+<style nonce="{{nonce}}">
+  :root { color-scheme:light dark; --bg:#f4f7fb; --card:white; --ink:#14243c; --muted:#506179;
+    --accent:#1365ca; --wash:#e7f1ff; --line:#dae3ef; --warn:#834606; --tint:#fff2db }
+  @media (prefers-color-scheme:dark) {
+    :root { --bg:#101822; --card:#192535; --ink:#f2f6fc; --muted:#b1c0d4; --accent:#76baff;
+      --wash:#213955; --line:#31435a; --warn:#ffcb88; --tint:#46341d }
+  }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+  main { max-width:540px; margin:auto; padding:22px 16px calc(22px + env(safe-area-inset-bottom)); overflow-wrap:anywhere }
+  header,.row { display:flex; align-items:center; justify-content:space-between; gap:10px }
+  header { font-size:14px; font-weight:650; margin:0 2px 18px }
+  header span { font-size:12px; color:var(--accent); background:var(--wash); padding:4px 10px; border-radius:20px }
+  h1 { font-size:26px; letter-spacing:-.7px; line-height:1.2; margin:0 0 6px }
+  h2 { font-size:16px; margin:0 0 8px }
+  section { padding:16px; border:1px solid var(--line); background:var(--card); border-radius:18px; margin:14px 0 }
+  p,small { font-size:14px; color:var(--muted); margin:0 }
+  label { display:block; font-size:15px; font-weight:600 }
+  input,textarea,select,button { font:inherit; border-radius:12px; width:100%; min-height:46px; padding:10px }
+  input,textarea,select { color:var(--ink); background:var(--bg); border:1px solid var(--line); font-size:16px; margin:6px 0 }
+  textarea { font:16px/1.5 monospace; resize:vertical }
+  #list { margin-top:10px }
+  #methods label { display:flex; gap:12px; align-items:center; min-height:44px; border-bottom:1px solid var(--line);
+    font:15px/1.3 monospace }
+  #methods label:last-child { border-bottom:0 }
+  input[type=checkbox] { width:20px; height:20px; min-height:0; accent-color:#1266cd; margin:0 }
+  button { background:var(--wash); color:var(--accent); border:none; font-weight:650; cursor:pointer }
+  button:active { opacity:.8 }
+  button:disabled { opacity:.6; cursor:wait }
+  .primary { color:white; background:#1266cd }
+  .row button:first-child { width:40% }
+  #notice,#warnings { background:var(--tint); color:var(--warn); padding:14px; border-radius:14px; margin:12px 0 }
+  #notice:empty { display:none }
+  #close { margin:12px 0 }
+  .lines { white-space:pre-line; line-height:1.7 }
+</style>
+</head>
+<body>
+<main>
+  <header>Notification gateway <span id="state">Permissions</span></header>
+  <h1 id="title">Open in Telegram</h1>
+  <p id="subtitle">Use the button in your private controller chat to continue.</p>
+  <form id="edit" hidden autocomplete="off">
+    <section>
+      <label>Destinations
+        <select id="destinations">
+          <option value="allowlist">Only selected chats</option>
+          <option value="any">Any chat</option>
+          <option value="inherit" id="inherit">Inherit each bot’s destinations</option>
+        </select>
+      </label>
+      <label id="list">Chat IDs
+        <textarea id="chats" rows="2" placeholder="-100123, -100456" spellcheck="false" maxlength="2400"></textarea>
+      </label>
+      <p id="hint"></p>
+    </section>
+    <section>
+      <h2>Allowed methods</h2>
+      <p>Some clients need getMe to start. An empty selection blocks every method.</p>
+      <div id="methods"></div>
+    </section>
+    <section>
+      <label>Units per minute
+        <input id="limit" type="number" min="1" max="100000" required inputmode="numeric">
+      </label>
+      <p>Enter 1 to 100,000. Each album item costs one unit. The per-chat send limit still applies.</p>
+    </section>
+    <section id="rules" hidden>
+      <h2>Unchanged content rules</h2>
+      <p class="lines" id="restrictions"></p>
+    </section>
+    <button class="primary" id="submit" type="submit">Review changes</button>
+  </form>
+  <div id="review" hidden>
+    <section><h2>Changes</h2><p class="lines" id="changes"></p></section>
+    <p class="lines" id="warnings"></p>
+    <h2>Effective permissions</h2>
+    <p>Network rules, account status and lockdowns still apply.</p>
+    <div id="effective"></div>
+    <div class="row"><button id="back">Edit</button><button class="primary" id="save">Confirm and save</button></div>
+  </div>
+  <p id="notice" role="status"></p>
+  <button id="close" hidden>Cancel</button>
+</main>
+<script nonce="{{nonce}}">{{bridge}}</script>
+<script nonce="{{nonce}}">
+  const el = id => document.getElementById(id)
+  let reviewId, credential, saved
+  function screen(state, text) {
+    el("state").textContent = state
+    el("subtitle").textContent = text
+    el("edit").hidden = state !== "Draft"
+    el("review").hidden = state !== "Review"
+    el("notice").textContent = ""
+    if (el("edit").hidden && el("review").hidden) el("close").textContent = "Done"
+    window.scrollTo(0, 0)
+  }
+  function errorState(error) {
+    screen("Closed", error.status === 409
+      ? "The policy or review changed. Reopen Permissions in the controller to see the current settings."
+      : error.message)
+  }
+  function draft() {
+    reviewId = null
+    screen("Draft", credential ? "Each bot’s policy caps this grant. Bindings and expiry stay unchanged."
+      : "This policy applies to all callers using this bot. Review the impact before saving.")
+  }
+  function hint() {
+    const list = el("destinations").value === "allowlist"
+    el("list").hidden = !list
+    el("hint").textContent = list
+      ? "Separate up to 100 numeric IDs with commas or spaces. Leave blank to block all sends."
+      : credential ? "Each bot controls the allowed chats, including future additions."
+      : "Allow every destination this bot can reach."
+  }
+  async function load() {
+    if (!miniApp.active) return
+    el("title").textContent = "Permissions"
+    el("subtitle").textContent = "Loading saved policy…"
+    el("close").hidden = false
+    try {
+      const data = await miniApp.post({ action:"load" })
+      credential = data.kind === "credential"
+      saved = data.policy
+      el("title").textContent = data.name
+      if (!credential) el("inherit").remove()
+      el("destinations").value = saved.destinations
+      el("chats").value = saved.chats.join(", ")
+      el("limit").value = saved.limit
+      data.availableMethods.forEach(method => {
+        const label = document.createElement("label")
+        const input = document.createElement("input")
+        input.type = "checkbox"
+        input.value = method
+        input.checked = saved.methods.includes(method)
+        label.append(input, method)
+        el("methods").append(label)
+      })
+      el("restrictions").textContent = data.restrictions.join("\n")
+      el("rules").hidden = !data.restrictions.length
+      hint()
+      draft()
+    } catch (error) { errorState(error) }
+  }
+  el("destinations").onchange = hint
+  el("back").onclick = draft
+  function clearDraft() {
+    saved = reviewId = null
+    el("edit").replaceChildren()
+    el("review").replaceChildren()
+    el("title").textContent = "Session closed"
+    screen("Closed", "Return to the controller to check the saved policy.")
+  }
+  window.addEventListener("pagehide", clearDraft)
+  el("close").onclick = () => { clearDraft(); miniApp.close() }
+  el("edit").onsubmit = async event => {
+    event.preventDefault()
+    if (el("submit").disabled) return
+    const methods = Array.from(el("methods").querySelectorAll(":checked"), input => input.value)
+    const destinations = el("destinations").value
+    const text = el("chats").value.trim()
+    const chats = destinations === "allowlist" && text ? text.split(/[\s,]+/) : []
+    const limit = Number(el("limit").value)
+    if (methods.length === saved.methods.length && methods.every(method => saved.methods.includes(method)) &&
+      destinations === saved.destinations && chats.join() === saved.chats.join() && limit === saved.limit) {
+      el("notice").textContent = "No changes yet."
+      return
+    }
+    el("submit").disabled = true
+    try {
+      const data = await miniApp.post({ action:"review", methods, destinations, chats, limit })
+      reviewId = data.reviewId
+      el("changes").textContent = data.changes.join("\n")
+      el("warnings").textContent = data.warnings.join("\n")
+      el("effective").replaceChildren()
+      for (const binding of data.effective) {
+        const section = document.createElement("section")
+        const name = document.createElement("h2")
+        name.textContent = binding.name
+        const details = document.createElement("p")
+        details.className = "lines"
+        details.textContent = binding.details
+        section.append(name, details)
+        el("effective").append(section)
+      }
+      screen("Review", "Check for expanded access. Nothing has been saved yet.")
+    } catch (error) {
+      if (error.status === 400) el("notice").textContent = "Check that chat IDs are unique, numeric and within the limit."
+      else errorState(error)
+    } finally { if (miniApp.active) el("submit").disabled = false }
+  }
+  el("save").onclick = async () => {
+    if (!reviewId || el("save").disabled) return
+    el("save").disabled = el("back").disabled = el("close").disabled = true
+    try {
+      await miniApp.post({ action:"save", reviewId })
+      screen("Saved", "Permissions saved. Tap Refresh in the controller to see the updated policy.")
+    } catch (error) {
+      if (error.status === 409 || error.status === 401 || error.status === 403) errorState(error)
+      else screen("Check status", "Reopen the controller and check the saved policy before trying again.")
+    } finally {
+      reviewId = null
+      el("close").disabled = false
+    }
+  }
+  load()
+</script>
+</body>
+</html>

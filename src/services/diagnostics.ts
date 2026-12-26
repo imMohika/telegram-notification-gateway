@@ -5,8 +5,9 @@ import { Inbox } from "../inbound/inbox.ts"
 import { webhookAdmin } from "../inbound/intake-telegram.ts"
 import { preparePayload } from "../telegram/payload.ts"
 import {
-  ChatIds, GatewayError, Registry, Settings, Telegram, Vault, failures, type Access, type Activity, type Secret,
+  ChatIds, GatewayError, Registry, Settings, Telegram, Vault, failures, type Access, type Activity, type ExchangeProof, type Secret,
 } from "./contracts.ts"
+import { exchangeLinks } from "./exchange-links.ts"
 import { incident } from "./incidents.ts"
 import { requireOwner } from "./members.ts"
 import { networkRules } from "./networks.ts"
@@ -29,6 +30,7 @@ const make = Effect.gen(function* () {
   const { sql } = db
   const settings = yield* Settings
   const vault = yield* Vault
+  const links = exchangeLinks(vault, "code")
   const telegram = yield* Telegram
   const api = yield* webhookAdmin
   const registry = yield* Registry
@@ -171,24 +173,24 @@ const make = Effect.gen(function* () {
     return summary
   }, protect)
 
-  const run = Effect.fn("Diagnostics.run")(function* (actor: string, input: Inspection) {
+  const run = Effect.fn("Diagnostics.run")(function* (actor: string, input: Inspection, exchangeId?: string) {
     const intent = yield* Schema.decodeUnknownEffect(Inspection)(input).pipe(Effect.mapError(invalid))
     const { bot } = yield* current(actor, intent)
     if (bot.mode === "managed") return yield* perform(actor, intent)
-    const code = vault.generate("code")
-    const expires = (yield* Clock.currentTimeMillis) + 300_000
+    const { code, fingerprint, expiresAt } = links.issue(actor, yield* Clock.currentTimeMillis, exchangeId)
     yield* sql.withTransaction(Effect.gen(function* () {
       yield* current(actor, intent)
       yield* sql`INSERT INTO diagnostic_codes(fingerprint,actor,intent,expiresAt)
-        VALUES (${vault.fingerprint("code", code)},${actor},${JSON.stringify(intent)},${expires})`
+        VALUES (${fingerprint},${actor},${JSON.stringify(intent)},${expiresAt})`
       yield* db.audit(actor, "diagnostics.requested", bot.id, { send: intent.send })
     }))
     return code
   }, protect)
 
-  const exchange = Effect.fn("Diagnostics.exchange")(function* (code: Secret, token: Secret) {
+  const exchange = Effect.fn("Diagnostics.exchange")(function* (code: ExchangeProof, token: Secret) {
     const now = yield* Clock.currentTimeMillis
-    const [item] = yield* sql`DELETE FROM diagnostic_codes WHERE fingerprint = ${vault.fingerprint("code", code)}
+    const fingerprint = yield* links.resolve(code, now)
+    const [item] = yield* sql`DELETE FROM diagnostic_codes WHERE fingerprint = ${fingerprint}
       AND expiresAt > ${now} RETURNING actor,intent`.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(
         Schema.Struct({ actor: Actor, intent: Schema.fromJsonString(Inspection) }),
       ))))

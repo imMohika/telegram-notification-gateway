@@ -10,7 +10,7 @@ import { examples, requestExample } from "./examples.ts"
 import { incidents } from "./incidents.ts"
 import { members } from "./members.ts"
 import { networks } from "./networks.ts"
-import { lockdown, rotateCredential } from "./reliability.ts"
+import { credentialClaim, lockdown, rotateCredential } from "./reliability.ts"
 import { notifications, reports } from "./reports.ts"
 import { simulateRelay, simulator } from "./simulator.ts"
 import {
@@ -163,25 +163,27 @@ const apply = Effect.fn("controller.admin")(function* (command: AdminCommand, ne
     }
     return { ...saved, text: [message[command.op], saved.text].filter(Boolean).join("\n\n") }
   }
+  if (command.op !== "enroll") return yield* credentialClaim(code, next,
+    "The credential appears in the list after redemption. Copy the code before leaving this screen. Leaving does not cancel it.", home())
   const { publicOrigin } = yield* Settings
-  const enrollment = command.op === "enroll"
+  const id = yield* (yield* Registry).exchangeId(code)
   return {
     code,
+    miniApp: { text: "Connect bot", url: publicOrigin + "/miniapp/enroll/" + id },
     text: [
-      enrollment ? "One-time enrollment code" : "One-time credential claim",
-      `POST ${publicOrigin}/exchange/${enrollment ? "bots" : "credentials"}`,
+      "One-time enrollment code",
+      "Tap Connect bot to submit the token privately, then review the registration here. Or use HTTPS with the code below.",
+      `POST ${publicOrigin}/exchange/bots`,
       `Use the code as a bearer token within 5 minutes. Expires by ${timestamp((yield* Clock.currentTimeMillis) + 300_000)}. Keep it private.`,
-      enrollment
-        ? 'Send JSON {"token":"<bot token>"} over HTTPS. Return here to approve the verified bot. Never send the bot token in chat.'
-        : "Send no body. The HTTPS response shows result.token once. Store it securely and never paste it in chat.",
+      'Send JSON {"token":"<bot token>"} over HTTPS. Return here to approve the verified bot. Never send the bot token in chat.',
       "A used or expired code cannot be recovered. Check saved records before requesting a new code. Leaving this screen does not cancel the code.",
     ].filter(Boolean).join("\n\n"),
     rows: [
-      [button(enrollment ? "Review registrations" : "View credentials", next)],
-      ...(enrollment ? [[button("Create new code", confirm(
+      [button("Review registrations", next)],
+      [button("Create new code", confirm(
         "Check registrations first. An unused code remains valid until its own deadline. Request another enrollment code?",
         apply(command, next), next,
-      ))]] : []),
+      ))],
       [button("Home", home())],
     ],
   }
@@ -287,8 +289,13 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string, page 
     if (owner) actions.push(change("Retire", "Retire this bot permanently and remove access? Disconnect callbacks first to remove the Telegram webhook.", { op: "retire", target: ref }, list))
     if (actions.length) rows.push(actions)
   }
-  rows.push([back(list), button("Home", home())])
-  return { text: lines.join("\n\n"), rows }
+  rows.push([back(list), button("Refresh", self), button("Home", home())])
+  return {
+    text: lines.join("\n\n"), rows,
+    ...(owner && bot.status !== "pending" && {
+      tool: { purpose: "permissions" as const, target: { kind: "bot" as const, ...ref } },
+    }),
+  }
 })
 
 const credentialList = Effect.fn("controller.credentialList")(function* (botId?: string, index = 0, origin?: Step): Render {
@@ -377,8 +384,13 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
     }
   }
   rows.push([button("Simulate", simulator(item.id, self)), button("Activity", activity({ credentialId: id }, 0, self))])
-  rows.push([back(origin ?? credentialList()), button("Home", home())])
-  return { text: summary, rows }
+  rows.push([back(origin ?? credentialList()), button("Refresh", self), button("Home", home())])
+  return {
+    text: summary, rows,
+    ...(role === "owner" && item.status !== "revoked" && {
+      tool: { purpose: "permissions" as const, target: { kind: "credential" as const, ...target(item) } },
+    }),
+  }
 })
 
 const activity = Effect.fn("controller.activity")(function* (
@@ -420,7 +432,7 @@ const activity = Effect.fn("controller.activity")(function* (
     !lines.length && "No requests yet.",
     history.slice(0, pageSize).some((item) => item.outcome === "unknown") &&
       "Telegram did not confirm delivery. Check the destination before sending again.",
-  ].filter(Boolean).join("\n\n"), rows }
+  ].filter(Boolean).join("\n\n"), rows, tool: { purpose: "activity", scope: filter } }
 })
 
 const audits = Effect.fn("controller.audits")(function* (index = 0, origin?: Step): Render {

@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema } from "effect"
-import { GatewayError, Registry, Settings, type CredentialRecord } from "../services/contracts.ts"
+import { GatewayError, Registry, Settings, type CredentialRecord, type Secret } from "../services/contracts.ts"
 import { back, button, confirm, Operator, prompt, target, timestamp, type Render, type Step } from "./ui.ts"
 
 type Scope = "gateway" | "bot" | "credential"
@@ -31,6 +31,32 @@ export const lockdown = Effect.fn("controller.lockdown")(function* (
   }
 })
 
+export const credentialClaim = Effect.fnUntraced(function* (
+  code: Secret, next: Step, note: string, home?: Step,
+): Render {
+  const { publicOrigin } = yield* Settings
+  const id = yield* (yield* Registry).exchangeId(code)
+  const endpoint = (publicOrigin + "/exchange/credentials").replaceAll("'", "'\\''")
+  return {
+    code,
+    miniApp: { text: "🔑 Claim credential", url: publicOrigin + "/miniapp/claim/" + id },
+    text: [
+      "One-time credential claim",
+      `Redeem once within 5 minutes. Expires by ${timestamp((yield* Clock.currentTimeMillis) + 300_000)}. Keep the code private.`,
+      note,
+      "Tap Claim credential to reveal it once. Save it securely. Never paste it in chat.",
+      "For another recipient, share the code privately instead. They can run this in Bash and paste the code when prompted.",
+    ].join("\n\n"),
+    command: [
+      "(",
+      "  read -rsp 'Claim code: ' code &&",
+      `  curl -sS -X POST '${endpoint}' -H @- <<< "Authorization: Bearer $code"`,
+      ")",
+    ].join("\n"),
+    rows: [[button("View credentials", next)], ...(home ? [[button("Home", home)]] : [])],
+  }
+})
+
 const issue = Effect.fn("controller.rotate")(function* (
   credential: CredentialRecord, previous: Step, overlapMinutes: number,
 ): Render {
@@ -38,19 +64,9 @@ const issue = Effect.fn("controller.rotate")(function* (
     op: "rotate", target: target(credential), overlapMinutes,
   })
   if (!code) return yield* new GatewayError({ kind: "Unavailable" })
-  const { publicOrigin } = yield* Settings
-  return {
-    code,
-    text: [
-      "One-time credential claim",
-      "POST " + publicOrigin + "/exchange/credentials",
-      "Use the code as a bearer token within 5 minutes. Send no body. Store result.token securely. Never paste it in chat.",
-      overlapMinutes
-        ? `The old credential stays valid for ${overlapMinutes} minutes after redemption, subject to expiry and revocation.`
-        : "The old credential stops working on redemption. Revoke it immediately if compromised.",
-    ].join("\n\n"),
-    rows: [[button("View credentials", previous)]],
-  }
+  return yield* credentialClaim(code, previous, overlapMinutes
+    ? `The old credential stays valid for ${overlapMinutes} minutes after redemption, subject to expiry and revocation.`
+    : "The old credential stops working on redemption. Revoke it immediately if compromised.")
 })
 
 const minutes = Schema.is(Schema.String.check(Schema.isPattern(/^[1-9]\d{0,4}$/)))

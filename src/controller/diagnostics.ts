@@ -1,5 +1,5 @@
 import { Effect, Option } from "effect"
-import { GatewayError, type BotRecord } from "../services/contracts.ts"
+import { GatewayError, Settings, type BotRecord } from "../services/contracts.ts"
 import { Diagnostics, type Inspection } from "../services/diagnostics.ts"
 import { back, button, confirm, Operator, prompt, timestamp, validChats, type Button, type Render, type Step } from "./ui.ts"
 
@@ -9,13 +9,16 @@ const service = Effect.gen(function* () {
   return ops.value
 })
 const execute = Effect.fn("controller.check")(function* (intent: Inspection, cancel: Step): Render {
-  const result = yield* (yield* service).run(yield* Operator, intent)
+  const id = crypto.randomUUID()
+  const result = yield* (yield* service).run(yield* Operator, intent, id)
   if (typeof result === "string") return { text: result, rows: [[back(cancel)]] }
+  const action = intent.send ? "Send reviewed test" : "Check relay"
   return {
     code: result,
+    miniApp: { text: action, url: (yield* Settings).publicOrigin + "/miniapp/diagnostics/" + id },
     text: [
-      "One-time relay check · 5 minutes",
-      "Submit the approved token privately with the CLI diagnostics exchange. Never paste the token here.",
+      intent.send ? "One-time relay test delivery · 5 minutes" : "One-time relay check · 5 minutes",
+      "Tap " + action + " to submit the approved token privately or use the CLI diagnostics exchange. Never paste the token here.",
       "Refresh to see the result. A used or expired code requires a new review.",
     ].join("\n\n"),
     rows: [[button("Refresh", cancel)]],

@@ -30,13 +30,18 @@ export function localFailure(error: GatewayError) {
 }
 
 // Allowlist response metadata. Upstream cookies and transport headers stay private.
-export function protectResponse(response: Response, requestId: string, metrics = false) {
+export function protectResponse(response: Response, requestId: string, format: "json" | "html" | "metrics" = "json") {
   const headers = new Headers({
-    "Content-Type": metrics ? "text/plain; version=0.0.4; charset=utf-8" : "application/json; charset=utf-8",
+    "Content-Type": format === "metrics" ? "text/plain; version=0.0.4; charset=utf-8"
+      : format === "html" ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Request-Id": requestId,
   })
+  if (format === "html") {
+    headers.set("Content-Security-Policy", response.headers.get("Content-Security-Policy") ?? "default-src 'none'")
+    headers.set("Referrer-Policy", "no-referrer")
+  }
   if (response.headers.get("X-Gateway-Callbacks") === "inactive") headers.set("X-Gateway-Callbacks", "inactive")
   const retry = response.headers.get("retry-after")
   if (retry && /^\d+$/.test(retry)) headers.set("Retry-After", retry)

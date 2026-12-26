@@ -11,6 +11,7 @@ export const methods = [
 export const Method = Schema.Literals(methods)
 export type Method = typeof Method.Type
 export type Secret = Redacted.Redacted<string>
+export type ExchangeProof = Secret | { exchangeId: string; actor: string }
 
 export const failures = {
   BadRequest: 400, Unauthorized: 401, Forbidden: 403, NotFound: 404,
@@ -202,15 +203,30 @@ export interface HistoryQuery {
   credentialId?: string
 }
 
+export type ControllerTool =
+  | { purpose: "permissions"; target: Target & { kind: "bot" | "credential" } }
+  | { purpose: "activity"; scope: Omit<HistoryQuery, "limit" | "offset"> }
+  | { purpose: "simulator"; scope: { botId: string; credentialId?: string } }
+
+export interface ToolSession {
+  id: string
+  expires: number
+  role: import("./roles.ts").Role
+  revision: number
+  tool: ControllerTool
+}
+
 export class Registry extends Context.Service<Registry, {
+  toolSessions: Map<string, ToolSession>
   lockdown: (actor: string, scope: "gateway" | "bot" | "credential", id: string,
     change?: { active: boolean; revision: number }) => Result<{ active: boolean; revision: number }>
   member: (actor: string) => Result<import("./members.ts").Member | undefined>
   authenticate: (auth: Auth, method: Method) => Result<Access>
   authorize: (auth: Auth, method: Method, chatId: string | null) => Result<Access>
   authorizeQueued: (identity: QueuedIdentity, chatId: string | null) => Result<Access>
-  enroll: (code: Secret, token: Secret) => Result<void>
-  claim: (code: Secret) => Result<Secret>
+  exchangeId: (code: Secret) => Result<string>
+  enroll: (code: ExchangeProof, token: Secret) => Result<void>
+  claim: (code: ExchangeProof) => Result<Secret>
   admin: (actor: string, command: AdminCommand) => Result<Secret | null>
   snapshot: () => Result<Snapshot>
   history: (query: HistoryQuery) => Result<readonly Activity[]>

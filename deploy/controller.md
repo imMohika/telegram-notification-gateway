@@ -8,9 +8,31 @@ Open a private chat with the dedicated controller. Send `/start` to see your rol
 2. Open **Review registrations** after verification. Inspect the username, numeric ID and mode. **Approve → Confirm** saves the bot with an empty destination allowlist. It still cannot send.
 3. Choose **Choose destinations**. Pick a chat or enter numeric IDs. Open **Presets**, compare the proposed policy and choose **Apply to draft**. Adjust [permissions and content rules](./policies.md) as needed. **Review changes → Confirm** saves the bot policy.
 4. Choose **New virtual token** or **New relay key** and label the application. Check the inherited destinations, methods, expiry and rate. A relay also offers **Allow token only**. This option shares access and quota across all holders of the approved Telegram token. It removes independent caller revocation.
-5. Review the effective access for every binding. **Confirm** creates a five-minute claim code. Transfer the code privately. Only the recipient’s one-use HTTPS redemption returns a usable credential. **View credentials** shows claimed grants. Check **Settings → Examples** for a copyable HTTP request with placeholders.
+5. Review the effective access for every binding. **Confirm** creates a five-minute exchange. Use **Claim credential** yourself or transfer the code privately. **View credentials** shows claimed grants. Check **Settings → Examples** for a copyable HTTP request with placeholders.
 
 **‹ Back** inside a draft preserves your edits. **Cancel**, `/cancel`, a new `/start`, timeout or restart loses unsaved edits. Existing Telegram bots and completed gateway actions remain in place. Codes can still work until their deadlines. Check pending submissions and issued credentials before requesting a fresh code. Use **Continue setup** on the saved bot to resume, or **Deny** a pending submission. Retire a saved bot only after checking affected consumers and disconnecting callbacks.
+
+## Private Mini App
+
+Only the owner who requested the exchange can use its Mini App button. Opening the form leaves the exchange available. The first redemption through the Mini App, curl or CLI consumes the same five-minute exchange. For another recipient, share only the one-time code privately and let them redeem it.
+
+- **Connect bot → Verify bot** submits a new or replacement bot token directly to the gateway. Return to **Review registrations** to check the identity and approve it.
+- **Claim credential → Reveal credential** issues or rotates the credential. Save it before tapping **Done**. You can copy the token or key, the bare API root or both as .env configuration. A keyed relay still needs the approved bot token. Treat clipboard contents as private and clear them after use.
+- **Set up webhook** registers the receiver for the selected binding. Verify the destination carefully. Replacing it clears pending events. Save the signing key or its .env entry before closing.
+- **Connect callbacks** or **Disconnect callbacks** applies the reviewed relay change using the approved token. Return to **Refresh status** to verify it.
+- **Check relay** runs the selected diagnostic check. **Send reviewed test** appears only after confirmation and sends one real notification. Return to **Diagnostics → Refresh** for the result.
+
+If a result is lost, check the saved record before starting again. Rotate a lost credential or replace a lost webhook signing key. An expired or consumed exchange cannot reveal a secret again. Restarting the gateway invalidates the webhook, intake and diagnostic Mini App links. An unused code still works until its original deadline.
+
+### Tools on the current menu
+
+These forms follow the current menu. Switching pages, restarting the gateway, changing membership or reaching the five-minute deadline invalidates the session. Reopen the relevant menu for a fresh form.
+
+| Start from | Action |
+| --- | --- |
+| Bot or credential details, owner only | **Edit permissions in Mini App** changes methods, destinations and the per-minute limit. Review the effective access and choose **Confirm and save**. Tap **Refresh** in chat to see the new policy. Use the existing **Permissions** menu for bindings, expiry, presets and content rules. |
+| **Activity** | **Filter activity in Mini App** filters by bot, credential and outcome, ten events at a time. Opening from a specific bot or credential keeps that scope fixed. Outcome filters use today's UTC events. |
+| **Simulate** on a credential or token-only relay | Select a binding if prompted, then **Open request simulator**. Choose a method and edit the example JSON. Use synthetic data. **Check permissions** evaluates the request without sending or spending delivery quota. |
 
 ## Assign roles
 

@@ -5,7 +5,7 @@ Open the affected bot or credential in the private owner chat. For a shared rela
 ## Check without sending
 
 1. Choose **Check Telegram** for identity and webhook inspection. To include posting rights, first choose **Choose destination** and enter an allowed numeric chat ID.
-2. For a managed bot the gateway uses its encrypted token. For a relay, transfer the one-time code privately to the approved token holder. Run the following command and use the hidden prompts.
+2. For a managed bot the gateway uses its encrypted token. For a relay, choose **Check relay** and enter the approved token in the Mini App. Alternatively, transfer the one-time code privately to the approved token holder for the following command with hidden prompts.
 
    ```sh
    bun run tng diagnostics --origin "$TELEGRAM_API_ROOT"

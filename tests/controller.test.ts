@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { Effect, Fiber, Layer, Logger, Redacted } from "effect"
+import { Clock, Effect, Fiber, Layer, Logger, Redacted } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { Bot } from "grammy"
@@ -13,6 +13,7 @@ import {
 } from "../src/services/contracts.ts"
 import { actor as admin, approve, rejects, run, secret, target } from "./registry.fixture.ts"
 import { fixture as httpFixture, fixtureTokens, provision } from "./http.fixture.ts"
+import { headers as miniHeaders, launch } from "./miniapp.fixture.ts"
 
 const robot = { id: 700, is_bot: true as const, first_name: "Controller", username: "controller_bot", can_manage_bots: true }
 const user = (id: number) => ({ id, first_name: "Test", is_bot: false })
@@ -51,6 +52,7 @@ function fixture() {
   const changes: AdminCommand[] = []
   const filters: HistoryQuery[] = []
   const registry = Layer.succeed(Registry, Registry.of({
+    toolSessions: new Map(),
     lockdown: () => Effect.succeed({ revision: 0, active: false }),
     member: (id) => Effect.sync(() => {
       const role = roleFor(configuration, id)
@@ -76,6 +78,7 @@ function fixture() {
     authenticate: () => Effect.die("Unexpected client authentication"),
     authorize: () => Effect.die("Unexpected client authorization"),
     authorizeQueued: () => Effect.die("Unexpected queued authorization"),
+    exchangeId: () => Effect.succeed("11111111-2222-4333-8444-555555555555"),
     enroll: () => Effect.die("Unexpected enrollment submission"),
     claim: () => Effect.die("Unexpected credential redemption"),
   }))
@@ -85,8 +88,9 @@ function fixture() {
 interface View {
   message_id: number
   text: string
+  entities?: { type: string; language?: string; offset: number; length: number }[]
   reply_markup: {
-    inline_keyboard: Array<Array<{ text: string; callback_data?: string; copy_text?: { text: string } }>>
+    inline_keyboard: Array<Array<{ text: string; callback_data?: string; copy_text?: { text: string }; web_app?: { url: string } }>>
     keyboard?: Array<Array<{
       text: string
       request_chat?: { request_id: number; chat_is_channel: boolean }
@@ -95,6 +99,17 @@ interface View {
     }>>
     remove_keyboard?: boolean
   }
+}
+
+function checkClaimCommand(view: View) {
+  const app = view.reply_markup.inline_keyboard[0]?.[0]?.web_app
+  expect(app?.url === configuration.publicOrigin + "/miniapp/claim/11111111-2222-4333-8444-555555555555").toBe(true)
+  const block = view.entities?.find((entity) => entity.type === "pre" && entity.language === "bash")
+  if (!block) throw new Error("Missing monospaced claim command")
+  const command = view.text.slice(block.offset, block.offset + block.length)
+  expect(command.includes(`curl -sS -X POST '${configuration.publicOrigin}/exchange/credentials'`)).toBe(true)
+  expect(command.includes('Authorization: Bearer $code')).toBe(true)
+  expect(command.includes("TEMPORARY_CODE")).toBe(false)
 }
 
 const harness = Effect.fn("test.controller")(function* (registry?: Registry["Service"]) {
@@ -138,7 +153,7 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
         if (method === "sendMessage" || method === "editMessageText") {
           const payload = await req.json() as View
           const message_id = method === "sendMessage" ? ++messageId : payload.message_id
-          const view = { message_id, text: payload.text, reply_markup: payload.reply_markup }
+          const view = { ...payload, message_id }
           views.push(view)
           return ok({ ...view, chat: chat(Number(admin)), date: 1, from: robot })
         }
@@ -189,7 +204,8 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
     }))
   const choose = (label: string, actor = Number(admin)) => press(lookup(label), actor)
   const buttons = () => last().reply_markup.inline_keyboard.flat().map((button) => button.text)
-  return { ...data, bot, poll, views, calls, last, send, press, lookup, choose, buttons, service, managedToken: managed }
+  const copied = () => last().reply_markup.inline_keyboard.flat().find((key) => key.copy_text)?.copy_text?.text
+  return { ...data, bot, poll, views, calls, last, send, press, lookup, choose, buttons, copied, service, managedToken: managed }
 })
 
 test("viewers can inspect and operators can contain incidents without gaining owner privileges", () =>
@@ -441,7 +457,9 @@ test("enrollment and approval expose only a one-use code and verified identity",
     yield* t.choose("Add bot")
     expect(t.last().text).toContain("/exchange/bots")
     expect(t.last().text).toContain("TEMPORARY_CODE")
-    expect(t.last().reply_markup.inline_keyboard[0]?.[0]?.copy_text?.text).toBe("TEMPORARY_CODE")
+    expect(t.copied()).toBe("TEMPORARY_CODE")
+    const app = t.last().reply_markup.inline_keyboard[0]?.[0]?.web_app
+    expect(app?.url === configuration.publicOrigin + "/miniapp/enroll/11111111-2222-4333-8444-555555555555").toBe(true)
     yield* t.choose("Review registrations")
     yield* t.choose("@new_bot · pending")
     expect(t.last().text).toContain(t.pending.telegramId)
@@ -499,7 +517,10 @@ test("draft grants use typed prompts, narrow destinations, expiry, binding and c
     expect(issue.policy.limit).toBe(25)
     expect(issue.policy.chats).toEqual(["-123", "-456"])
     expect(issue.expiresAt).toBe(2 * 86_400_000)
-    expect(t.last().text).toContain("/exchange/credentials")
+    checkClaimCommand(t.last())
+    yield* t.choose("View credentials")
+    expect(t.buttons()).toContain("Refresh")
+    expect(t.buttons()).not.toContain("Build notifier · active")
     expect(t.views.every((view) => !view.text.includes("123:sensitive"))).toBe(true)
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))))
 
@@ -518,6 +539,7 @@ test("paginates activity and checks the selected credential before rotation or r
     yield* t.choose("Rotate")
     yield* t.choose("Confirm")
     expect(t.last().text).toContain("old credential")
+    checkClaimCommand(t.last())
     yield* t.choose("View credentials")
     yield* t.choose("Revoke")
     yield* t.choose("Confirm")
@@ -570,7 +592,7 @@ test("Telegram menus administer real grants in SQLite without exposing the manag
   run(Effect.gen(function* () {
     const registry = yield* Registry
     const t = yield* harness(registry)
-    const code = () => secret(t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text)
+    const code = () => secret(t.copied()!)
     yield* t.send("/start")
     yield* t.choose("Managed bots")
     yield* t.choose("Add bot")
@@ -622,7 +644,7 @@ test("relay replacement requires approval and an explicit key rebind through the
   run(Effect.gen(function* () {
     const registry = yield* Registry
     const t = yield* harness(registry)
-    const code = () => secret(t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text)
+    const code = () => secret(t.copied()!)
     const original = secret("222:original")
     const replacement = secret("222:updated")
     yield* t.send("/start")
@@ -675,13 +697,16 @@ test("controller actions govern the next request through the live HTTP and SQLit
     const allowed = "-10012345"
     const codes: string[] = []
     const exchangeHeader = () => {
-      const code = t.last().reply_markup.inline_keyboard[0]?.[0]?.copy_text?.text
+      const code = t.copied()
       if (!code) throw new Error("Missing exchange button")
       codes.push(code)
       return { authorization: "Bearer " + code }
     }
     const claim = Effect.fnUntraced(function* () {
       const headers = exchangeHeader()
+      const app = t.last().reply_markup.inline_keyboard[0]?.[0]?.web_app
+      const id = yield* fx.registry.exchangeId(secret(t.copied()!))
+      expect(app?.url.endsWith("/miniapp/claim/" + id)).toBe(true)
       const response = yield* fx.call("/exchange/credentials", { method: "POST", headers })
       expect(response.status).toBe(200)
       expect(response.headers.get("cache-control")).toBe("no-store")
@@ -814,7 +839,7 @@ test("guided setup saves approval separately, resumes after cancellation and iss
       const managed = mode === "managed"
       const id = managed ? "1531" : "1532"
       const token = secret(id + ":private-fixture")
-      const code = () => secret(t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text)
+      const code = () => secret(t.copied()!)
       const choose = Effect.fnUntraced(function* (...labels: string[]) {
         for (const label of labels) yield* t.choose(label)
       })
@@ -847,7 +872,11 @@ test("guided setup saves approval separately, resumes after cancellation and iss
       yield* registry.authorize(auth, "sendMessage", "-202")
       yield* rejects(registry.authorize(auth, "sendMessage", "-201"), "Forbidden")
       yield* rejects(registry.authorize(auth, "sendPhoto", "-202"), "Forbidden")
-      yield* choose("View credentials", mode + " deployment · active", "‹ Back")
+      yield* choose("View credentials")
+      // The default menu hash for Refresh with one bound credential contains NUL.
+      expect(t.last().reply_markup.inline_keyboard.flat().every((key) =>
+        !key.callback_data || /^[\x20-\x7e]{1,64}$/.test(key.callback_data))).toBe(true)
+      yield* choose(mode + " deployment · active", "‹ Back")
       expect(t.last().text).toContain("bound to @test_" + id)
       yield* TestClock.adjust("1 day")
       yield* rejects(registry.authorize(auth, "sendMessage", "-202"))
@@ -860,7 +889,7 @@ test("relay setup handles expired codes, denied registrations and explicit token
   run(Effect.scoped(Effect.gen(function* () {
     const registry = yield* Registry
     const t = yield* harness(registry)
-    const code = () => secret(t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text)
+    const code = () => secret(t.copied()!)
     const token = secret("1581:private-fixture")
     const choose = Effect.fnUntraced(function* (...labels: string[]) {
       for (const label of labels) yield* t.choose(label)
@@ -973,7 +1002,7 @@ test("attention filters match UTC counts and Back keeps inventory position", () 
     expect(t.buttons()).not.toContain("Needs attention · 4")
     yield* t.choose("Settings")
     yield* t.choose("Examples")
-    const text = t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text
+    const text = t.copied()!
     expect(text.includes("<TOKEN>") && text.includes("<CHAT_ID>")).toBe(true)
     expect(text.length).toBeLessThanOrEqual(256)
     yield* t.choose("‹ Back")
@@ -1131,4 +1160,57 @@ test("owner lockdown cancels only after confirmation and the simulator reflects 
     yield* simulate()
     expect(t.last().text).toContain("Allowed by the current policy")
     expect(fx.upstream.calls).toBe(before)
+  }))))
+
+test("signed tools follow the current controller menu and reject stale reviews and mismatched scopes", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const fx = yield* httpFixture
+    yield* provision(fx)
+    const t = yield* harness(fx.registry).pipe(Effect.provideContext(fx.context))
+    const now = yield* Clock.currentTimeMillis
+    const calls = fx.upstream.calls
+    const app = (purpose: string) => {
+      const url = t.last().reply_markup.inline_keyboard[0]?.[0]?.web_app?.url
+      if (!url) throw new Error("Missing controller Mini App")
+      const { pathname, search, hash } = new URL(url)
+      expect(pathname.startsWith("/miniapp/" + purpose + "/") && !search && !hash).toBe(true)
+      return pathname
+    }
+    const post = (path: string, input: object = {}, actor = admin) => fx.call(path, {
+      method: "POST", headers: miniHeaders, body: JSON.stringify({ initData: launch(now, actor), ...input }),
+    })
+    yield* t.send("/start")
+    yield* t.choose("Managed bots")
+    yield* t.choose("@test_103_bot · active")
+    const edit = app("permissions")
+    expect((yield* post(edit, { action: "load" }, "100")).status).toBe(401)
+    expect((yield* post(edit.replace("/permissions/", "/activity/"))).status).toBe(401)
+    expect((yield* post(edit, { action: "load" })).status).toBe(200)
+    const review = yield* post(edit, {
+      action: "review", methods: ["getMe"], destinations: "allowlist", chats: [], limit: 7,
+    })
+    expect(review.status).toBe(200)
+    const { result } = yield* Effect.promise(() => review.json() as Promise<{ result: { reviewId: string } }>)
+    yield* t.choose("Activity")
+    const activity = app("activity")
+    expect((yield* post(edit, { action: "save", reviewId: result.reviewId })).status).toBe(401)
+    expect((yield* post(activity)).status).toBe(200)
+    expect((yield* post(activity, { botId: "another" })).status).toBe(403)
+    yield* t.send("/start")
+    expect((yield* post(activity)).status).toBe(401)
+    yield* t.choose("Relay allowlist")
+    yield* t.choose("@test_101_bot · active")
+    yield* t.choose("Simulate")
+    const simulator = app("simulator")
+    expect((yield* post(simulator)).status).toBe(200)
+    expect((yield* post(simulator, { method: "getMe", json: "{}" })).status).toBe(200)
+    const current = fx.registry.toolSessions.get(admin)!
+    current.expires = now
+    expect((yield* post(simulator)).status).toBe(401)
+    expect(fx.upstream.calls).toBe(calls)
+    for (const path of [edit, activity, simulator]) {
+      const response = yield* fx.call(path)
+      const html = yield* Effect.promise(() => response.text())
+      expect(html.includes("const miniApp =") && !html.includes("{{bridge}}") && !html.includes("{{nonce}}")).toBe(true)
+    }
   }))))

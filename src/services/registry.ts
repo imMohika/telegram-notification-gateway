@@ -64,11 +64,13 @@ const makeRegistry = Effect.gen(function* () {
   }, db.sql.withTransaction, protect)
 
   return Registry.of({
+    toolSessions: new Map(),
     lockdown: lockdownControl(db, settings),
     ...authorization(db, vault),
     ...activity(db, settings),
     member,
     admin,
+    exchangeId: exchange.exchangeId,
     enroll: bots.enroll,
     claim: credentials.claim,
   })

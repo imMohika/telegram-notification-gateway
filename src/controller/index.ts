@@ -18,6 +18,7 @@ interface Session {
   rows: (Button & { nonce: string })[][]
   input: Page["input"]
   copy: Page["code"] | null
+  miniApp: Page["miniApp"]
   example: Page["example"]
 }
 
@@ -28,7 +29,7 @@ function currentButton(session: Session, data: string | undefined) {
   if (!data) return false
   const [id, row, col, nonce] = data.split("/", 4)
   if (id !== "ctl" || !validCoordinate(row) || !validCoordinate(col) || !nonce) return false
-  const offset = session.copy === undefined && !session.example ? 0 : 1
+  const offset = Number(session.copy !== undefined || !!session.example) + Number(!!session.miniApp)
   return session.rows[parseInt(row, 16) - offset]?.[parseInt(col, 16)]?.nonce === nonce
 }
 
@@ -66,6 +67,7 @@ function fit(page: Page): Page {
 // commands or target IDs. The registry also checks revisions at mutation time.
 export const wireController = Effect.fn("controller.install")(function* (bot: Bot) {
   const registry = yield* Registry
+  const { publicOrigin } = yield* Settings
   const context = yield* Effect.context<Registry | Settings>()
   const execute = Effect.runPromiseWith(context)
   const lifetime = yield* Effect.acquireRelease(
@@ -77,18 +79,23 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
   bot.api.config.use((prev, method, payload, signal) =>
     prev(method, payload, signal ?? grammySignal(lifetime.signal)))
   const sessions = new Map<string, Session>()
+  function closeSession(actor: string) {
+    sessions.delete(actor)
+    registry.toolSessions.delete(actor)
+  }
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.toolSessions.clear()))
 
   bot.use(async (ctx, next) => {
     const actor = String(ctx.from?.id)
     const member = await run(registry.member(actor))
     const role = member?.role
-    if (!role) { sessions.delete(actor); return }
+    if (!role) { closeSession(actor); return }
     if (ctx.chat?.type !== "private" || ctx.from?.is_bot ||
       ctx.chat.id !== ctx.from?.id || ctx.businessConnectionId) return
 
     const session = sessions.get(actor)
     if (session && (session.role !== role || session.revision !== member.revision || session.expires <= await run(Clock.currentTimeMillis))) {
-      sessions.delete(actor)
+      closeSession(actor)
       if (session.picker && ctx.message) {
         await ctx.reply(outdated, { reply_markup: { remove_keyboard: true } })
         if (!ctx.message.text?.startsWith("/")) return
@@ -112,6 +119,9 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
 
   const menu = new Menu("ctl", {
     autoAnswer: false,
+    // currentButton already verifies a fresh nonce for every button. The default
+    // label/shape hash can contain NUL, invalidating the entire keyboard.
+    fingerprint: () => "verified-button",
     onMenuOutdated: async (ctx) => { await ctx.answerCallbackQuery({ text: outdated }) },
   }).dynamic((ctx, range) => {
     const actor = String(ctx.from?.id)
@@ -119,6 +129,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     if (!session) return
     // Keep the same keyboard shape for callback verification. Telegram handles
     // copy_text on the client. No copy operation ever reaches a callback.
+    if (session.miniApp) range.webApp(session.miniApp.text, session.miniApp.url).row()
     if (session.copy !== undefined) {
       range.copyText("Copy one-time code", session.copy ? Redacted.value(session.copy) : "Expired").row()
     } else if (session.example) {
@@ -131,7 +142,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
             await callback.answerCallbackQuery({ text: outdated })
             return
           }
-          sessions.delete(actor)
+          closeSession(actor)
           await callback.answerCallbackQuery().catch(() => undefined)
           await render(callback, item.next)
         })
@@ -168,6 +179,13 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
         rows: [[button("‹ Back", screen.picker.cancel)]],
       }))
     }
+    const tool = screen.tool
+    const toolId = crypto.randomUUID()
+    const labels = {
+      permissions: "Edit permissions in Mini App",
+      activity: "Filter activity in Mini App",
+      simulator: "Open request simulator",
+    }
     const state: Session = {
       messageId: 0,
       revision: member.revision,
@@ -179,11 +197,20 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       }))),
       input: screen.input,
       copy: screen.code,
+      miniApp: tool ? {
+        text: labels[tool.purpose], url: publicOrigin + "/miniapp/" + tool.purpose + "/" + toolId,
+      } : screen.miniApp,
       example: screen.example,
     }
     sessions.set(actor, state)
-    const options = { reply_markup: menu, link_preview_options: { is_disabled: true } }
-    const text = state.copy ? screen.text + "\n\n" + Redacted.value(state.copy) : screen.text
+    const options = {
+      reply_markup: menu,
+      link_preview_options: { is_disabled: true },
+      ...(screen.command && { entities: [{
+        type: "pre" as const, language: "bash", offset: screen.text.length + 2, length: screen.command.length,
+      }] }),
+    }
+    const text = [screen.text, screen.command, state.copy && Redacted.value(state.copy)].filter(Boolean).join("\n\n")
     try {
       if (state.picker) {
         const prompt = await ctx.reply(text, { reply_markup: state.picker.keyboard, protect_content: true })
@@ -195,10 +222,13 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
         const message = await ctx.reply(text, { ...options, protect_content: true })
         state.messageId = message.message_id
       }
+      if (tool && sessions.get(actor) === state) {
+        registry.toolSessions.set(actor, { tool, id: toolId, expires: state.expires, role, revision: member.revision })
+      }
     } finally {
       if (state.copy) state.copy = null
       // A prompt that failed to render must not consume the next chat message.
-      if (!state.messageId && sessions.get(actor) === state) sessions.delete(actor)
+      if (!state.messageId && sessions.get(actor) === state) closeSession(actor)
     }
   }
 
@@ -206,7 +236,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
   bot.command(["start", "cancel"], async (ctx) => {
     const actor = String(ctx.from?.id)
     const previous = sessions.get(actor)
-    sessions.delete(actor)
+    closeSession(actor)
     if (previous?.picker) await ctx.reply("Selection closed.", { reply_markup: { remove_keyboard: true } })
     await render(ctx, home())
   })
@@ -217,7 +247,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     if (session.role !== "owner") return
     const step = resolveSelection(ctx, session.picker, session.messageId)
     if (!step) return
-    sessions.delete(actor)
+    closeSession(actor)
     await ctx.reply("Selection closed.", { reply_markup: { remove_keyboard: true } })
     await render(ctx, step)
   })
@@ -225,7 +255,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     const actor = String(ctx.from.id)
     const state = sessions.get(actor)
     if (!state?.input || !state.messageId || ctx.message.message_id <= state.messageId) return
-    sessions.delete(actor)
+    closeSession(actor)
     await render(ctx, state.input(ctx.message.text.trim()))
   })
   bot.on("callback_query", async (ctx) => {

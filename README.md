@@ -59,8 +59,8 @@ Run `bun start` or `bun run dev` after configuring the environment. The local li
 For a new managed bot, owners can also use [Create with Telegram](./deploy/controller.md#register-a-managed-bot). For an existing bot, follow these steps.
 
 1. Send `/start` to the controller in a private chat from a configured owner account.
-2. Choose **Relay allowlist** or **Managed bots**. Select **Add bot**. Copy the one-time enrollment code. Do not paste real bot tokens in chat.
-3. Run `bun run tng enroll --origin https://telegram.example.com` with your own origin or use the HTTP exchange below. The gateway checks the code before asking Telegram for the bot identity.
+2. Choose **Relay allowlist** or **Managed bots**. Select **Add bot**. Never paste real bot tokens in chat.
+3. Tap **Connect bot** and enter the token in the Mini App. Choose **Verify bot**. Alternatively, copy the one-time code and run `bun run tng enroll --origin https://telegram.example.com` with your own origin or use the HTTP exchange below.
 4. Select **Review registrations**. Inspect the verified bot username, ID and submission. Approve only the expected bot. Candidates expire after 15 minutes.
 5. Open **Permissions**. Use **Pick a chat** or enter numeric **Chat IDs**. Set methods and limits. Review and confirm the changes. New bots start with an empty destination allowlist.
 6. A new relay requires a key. Select **Allow token only** and confirm if all holders of the approved bot token should have access without a key.
@@ -69,7 +69,7 @@ For a new managed bot, owners can also use [Create with Telegram](./deploy/contr
 
 Open **Credentials**. Choose **New relay key** or **New virtual token**. Name the integration, select its bot bindings and set its limits, expiry and policy. Review the effective access. The bot's own policy caps every grant.
 
-Confirm to obtain a one-time claim code. Give the intended recipient that code privately. Redeem it over HTTPS and put `result.token` directly into the caller's secret store. Rotation keeps the old credential active until the replacement is claimed. Revoke immediately if you suspect compromise.
+After confirmation, tap **Claim credential → Reveal credential** and save the token or relay key in the caller's secret store. The [Mini App](./deploy/controller.md#private-mini-app) also copies the API root and .env configuration. For someone else to claim the credential, give them the one-time code privately instead. They can use the CLI or HTTPS. Rotation keeps the old credential active until the replacement is claimed. Revoke immediately if you suspect compromise.
 
 ### Use the Bun CLI
 

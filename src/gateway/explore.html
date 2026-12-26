@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Notification gateway</title>
+<style nonce="{{nonce}}">
+  :root { color-scheme:light dark; --bg:#f4f7fb; --card:white; --ink:#14243c; --muted:#506179;
+    --accent:#1365ca; --wash:#e7f1ff; --line:#dae3ef; --safe:#147253; --safe-bg:#def6ec; --warning:#97400a; --warn-bg:#fff0d6 }
+  @media (prefers-color-scheme:dark) {
+    :root { --bg:#101822; --card:#192535; --ink:#f2f6fc; --muted:#b1c0d4; --accent:#76baff;
+      --wash:#213955; --line:#31435a; --safe:#75e3ba; --safe-bg:#123c34; --warning:#ffd394; --warn-bg:#493118 }
+  }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif; overflow-wrap:anywhere }
+  main { max-width:540px; margin:auto; padding:24px 18px calc(22px + env(safe-area-inset-bottom)) }
+  header,.row,nav { display:flex; align-items:center; justify-content:space-between; gap:8px }
+  header { font-size:14px; font-weight:650; margin:0 2px 18px }
+  header span,strong { font-size:12px; color:var(--safe); background:var(--safe-bg); padding:4px 10px; border-radius:20px }
+  article,fieldset,output { background:var(--card); border:1px solid var(--line); padding:16px; border-radius:18px; margin:0 0 12px; min-width:0 }
+  h1 { margin:0 0 12px; font-size:26px; letter-spacing:-.7px }
+  h2 { font-size:16px; margin:0 }
+  p { color:var(--muted); font-size:14px; margin:0 0 14px }
+  label { display:block; font-size:14px; font-weight:600 }
+  select,textarea,button { font:inherit; border-radius:12px; width:100%; min-height:46px; padding:10px }
+  select,textarea { font:16px system-ui,sans-serif; margin:5px 0 14px; color:var(--ink); background:var(--bg); border:1px solid var(--line) }
+  textarea,code { font:14px/1.6 monospace }
+  textarea { font-size:16px; resize:vertical; display:block }
+  button { background:var(--wash); color:var(--accent); border:none; font-weight:650; cursor:pointer }
+  button:disabled { opacity:.55; cursor:default }
+  .primary { color:white; background:#1266cd }
+  .row button { width:auto; padding:4px 10px; font-size:14px; min-height:36px }
+  .caution { color:var(--warning); background:var(--warn-bg) }
+  #notice:empty,output:empty,[hidden] { display:none }
+  output { display:block; border-left:4px solid var(--accent) }
+  article p { margin:6px 0 }
+  small,code { display:block; color:var(--muted); font-size:12px }
+  nav { margin-bottom:12px }
+  nav span { flex-shrink:0; font-size:14px }
+</style>
+</head>
+<body>
+<main>
+  <header>Notification gateway <span>Read only</span></header>
+  <h1 id="title">Open in Telegram</h1>
+  <fieldset id="simulator" hidden>
+    <p id="identity"></p>
+    <label>Method<select id="method"></select></label>
+    <div class="row"><label for="json">Sample request</label><button id="reset">Reset example</button></div>
+    <textarea id="json" rows="7" maxlength="131072" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <p>Use synthetic JSON without secrets. This check sends nothing to Telegram and uses no delivery quota.</p>
+    <button class="primary" id="check">Check permissions</button>
+  </fieldset>
+  <fieldset id="activity" hidden>
+    <label>Bot<select id="botId"></select></label>
+    <label>Credential<select id="credentialId"></select></label>
+    <label>Outcome<select id="outcome">
+      <option value="all">All recent activity</option>
+      <option value="attention">Today · Needs attention</option>
+      <option value="failures">Today · Failed or rejected</option>
+      <option value="denied">Today · Denied</option>
+      <option value="unknown">Today · Delivery unknown</option>
+    </select></label>
+    <button class="primary" id="apply">Apply filters</button>
+  </fieldset>
+  <p id="notice" role="status">Use the button in your private controller chat to continue.</p>
+  <output id="decision"></output>
+  <section id="entries" aria-label="Recent requests"></section>
+  <nav hidden id="pages"><button id="previous">Previous</button><span id="page"></span><button id="next">Next</button></nav>
+  <button id="close" hidden>Done</button>
+</main>
+<script nonce="{{nonce}}">{{bridge}}</script>
+<script nonce="{{nonce}}">
+  const el = id => document.getElementById(id)
+  const simulation = location.pathname.startsWith("/miniapp/simulator/")
+  const controls = el(simulation ? "simulator" : "activity")
+  let offset = 0
+  let closed = false
+  function clearResults() {
+    el("decision").textContent = ""
+    el("entries").replaceChildren()
+    el("pages").hidden = true
+    el("notice").textContent = ""
+  }
+  function clearSession() {
+    closed = true
+    clearResults()
+    controls.replaceChildren()
+    controls.hidden = el("close").hidden = true
+    el("title").textContent = "Session closed"
+  }
+  window.addEventListener("pagehide", clearSession)
+  el("close").onclick = () => { clearSession(); miniApp.close() }
+
+  function options(id, list, fixed, all) {
+    const menu = el(id)
+    const previous = menu.value
+    menu.replaceChildren()
+    if (!fixed) menu.add(new Option(all, ""))
+    const counts = new Map()
+    for (const { name } of list) counts.set(name, (counts.get(name) || 0) + 1)
+    for (const { id, name } of list) {
+      menu.add(new Option(counts.get(name) > 1 ? name + " · " + id.slice(0,8) : name, id))
+    }
+    menu.disabled = !!fixed
+    menu.value = fixed || previous
+  }
+  function detail(tag, text, parent) {
+    const node = document.createElement(tag)
+    node.textContent = text
+    parent.append(node)
+    return node
+  }
+  function showActivity(data, start) {
+    options("botId", data.bots, data.fixedBot, "All bots")
+    options("credentialId", data.credentials, data.fixedCredential, "All credentials")
+    el("outcome").value = data.outcome
+    offset = start
+    el("notice").textContent = data.entries.length ? "Newest first · All times UTC" : "No requests match these filters."
+    if (data.entries.some(item => item.outcome === "unknown")) {
+      el("notice").textContent += " Check the destination before retrying an unconfirmed delivery."
+    }
+    for (const item of data.entries) {
+      const row = document.createElement("article")
+      const title = document.createElement("div")
+      title.className = "row"
+      detail("h2", item.method || "Invalid method", title)
+      const badge = detail("strong", item.outcome === "unknown" ? "Delivery unknown" : item.outcome, title)
+      if (["denied","unknown","failed","rejected"].includes(item.outcome)) badge.className = "caution"
+      row.append(title)
+      detail("p", item.bot + " · " + item.credential, row)
+      const time = new Date(item.at).toISOString().slice(0,19).replace("T", " ")
+      detail("small", time + " · HTTP " + item.status + " · " + Math.round(item.durationMs) + " ms", row)
+      detail("code", item.requestId, row)
+      el("entries").append(row)
+    }
+    el("previous").disabled = !start
+    el("next").disabled = !data.more
+    el("page").textContent = "Page " + (start / 10 + 1)
+    el("pages").hidden = !start && !data.more
+    el("apply").textContent = "Refresh"
+  }
+  function showSimulator(data) {
+    el("identity").textContent = data.bot + " · " + data.credential
+    const menu = el("method")
+    for (const method of Object.keys(data.examples)) menu.add(new Option(method, method))
+    menu.value = "sendMessage"
+    const reset = () => {
+      clearResults()
+      el("json").value = JSON.stringify(JSON.parse(data.examples[menu.value]), null, 2)
+    }
+    menu.onchange = el("reset").onclick = reset
+    el("json").oninput = clearResults
+    reset()
+    el("check").onclick = () => load({ method:menu.value, json:el("json").value })
+  }
+  async function load(body) {
+    if (closed || controls.disabled) return
+    clearResults()
+    controls.disabled = true
+    el("notice").textContent = "Checking…"
+    try {
+      const data = await miniApp.post(body)
+      if (closed) return
+      el("notice").textContent = ""
+      if (!simulation) showActivity(data, body.offset || 0)
+      else if (data.decision) el("decision").textContent = data.decision
+      else showSimulator(data)
+      controls.hidden = false
+    } catch (error) {
+      if (closed) return
+      if (error.status === 401 || error.status === 403) {
+        controls.replaceChildren()
+        controls.hidden = true
+      }
+      el("notice").textContent = error.message
+    } finally {
+      controls.disabled = false
+    }
+  }
+  function filter(start) {
+    const body = { outcome:el("outcome").value, offset:start }
+    for (const id of ["botId","credentialId"]) if (el(id).value) body[id] = el(id).value
+    load(body)
+    window.scrollTo(0,0)
+  }
+  el("activity").onchange = () => { clearResults(); el("apply").textContent = "Apply filters" }
+  el("apply").onclick = () => filter(0)
+  el("previous").onclick = () => filter(offset - 10)
+  el("next").onclick = () => filter(offset + 10)
+  if (miniApp.active) {
+    el("title").textContent = simulation ? "Simulate a request" : "Request activity"
+    el("close").hidden = false
+    load({})
+  }
+</script>
+</body>
+</html>

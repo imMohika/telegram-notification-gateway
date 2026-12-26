@@ -146,6 +146,14 @@ A clean export of commit `2795628` passed `bun install --frozen-lockfile`, `bun 
 | v1.4.1 | [Scheduling and cancellation](tests/scheduling.test.ts), [batch retries, lifecycle transitions and simulation](tests/cli.test.ts) |
 | v1.5.0 | [Proxy chains, address families, queued work](tests/access-control.test.ts), [open poll invalidation](tests/callback-http.test.ts), [preset history and persistence](tests/controller-presets.test.ts) |
 
+### Controller Mini App
+
+- [x] Verify private claim and enrollment buttons, monospaced curl fallback and navigation to a single bound credential with the [controller double](tests/controller.test.ts).
+- [x] Verify owner and purpose binding, forged and expired launches, exchange expiry, pending approval, replay rejection and competing Mini App and bearer redemptions with [synthetic exchanges](tests/miniapp.test.ts).
+- [x] Run `bun run check` (231 tests in 39 files), validate the Caddyfile and smoke-test both forms in headless Firefox with synthetic launch data and a local response double.
+- [x] Verify [webhook setup, relay intake and diagnostics](tests/miniapp-exchanges.test.ts), [reviewed policy changes](tests/miniapp-permissions.test.ts), [scoped activity and simulation](tests/miniapp-explore.test.ts) and signed session invalidation from the controller. The integrated offline check passed 246 tests in 43 files. Headless Firefox exercised all eight routes with synthetic data. Caddy configuration validation passed.
+- [ ] Check the native Telegram webview, clipboard and return to the controller on a disposable HTTPS deployment. Include a rotated credential and a replacement bot token.
+
 ### Rich messages
 
 - [x] Verify `sendRichMessage` with grammY in all four credential configurations, [nested blocks, local denials and multipart retries](tests/rich-message.test.ts), content policies and keyboard ownership. Check HTTPS-only media, ordinary links, legacy policy decoding, template-only grants, OpenAPI validation and snapshot recovery.

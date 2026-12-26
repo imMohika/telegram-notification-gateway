@@ -6,7 +6,7 @@ A gateway owner enables [Telegram intake](./intake.md) for the bot and selects w
 
 ## Register the endpoint
 
-The owner issues a single-use webhook code in the private controller chat. Send it privately to the intended consumer. Anyone with the code can choose where that recipient's events go. Exchange the code within five minutes over TLS. Disable redirects and keep both request and response out of logs.
+The owner issues a single-use webhook code in the private controller chat. Choose **Set up webhook**, enter the receiver URL and save the signing key before closing the Mini App. Alternatively, send the code privately to the intended consumer. Anyone with the code can choose where that recipient's events go. Exchange the code within five minutes over TLS. Disable redirects and keep both request and response out of logs.
 
 Use `bun run tng webhook --origin https://telegram.example.com --output .env.webhook` and follow the hidden prompts. The CLI writes `GATEWAY_SIGNING_KEY` to a new file. For a direct HTTP exchange use the following request.
 

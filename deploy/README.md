@@ -19,6 +19,8 @@ docker compose exec -T gateway bun -e 'console.log((await fetch("http://127.0.0.
 
 Expect a healthy gateway and HTTP 200 internally. Both `/health/live` and `/health/ready` return 404 through Caddy. Open the controller in a private chat and send `/start`. Use the [registration and issuance flow](../SPEC.md#secret-enrollment-and-issuance). Confirm one permitted send and one denial against a private test destination before granting access.
 
+Deploy the updated Caddyfile with the gateway. The [controller Mini App](./controller.md#private-mini-app) uses HTTPS GET and POST on `/miniapp/<purpose>/<uuid>`. Allow only the purposes in the [Caddyfile](../Caddyfile). Preserve the browser's Origin header and the response security headers. Disable caching, request logging, script injection and retries for these paths. The forms ship with the gateway and require no separate frontend service.
+
 ## Operation and recovery
 
 Use `docker compose stop caddy` to stop public traffic first. Use `docker compose stop gateway` to stop polling and drain active requests. The process waits up to 30 seconds. Compose allows it 40 seconds to exit. Effect reports an interruption as exit code 130. Check for the `Gateway stopped` log entry after an intentional stop. Treat interrupted sends as uncertain. Run `docker compose up -d` to start both services again. Never run `docker compose down -v` against data you intend to keep.

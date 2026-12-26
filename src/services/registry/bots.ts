@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { Clock, Effect, Redacted } from "effect"
 import type { BotRow, Records } from "../../database/records.ts"
 import { validToken } from "../../security/vault.ts"
-import type { AdminCommand, Secret, Target, Telegram, Vault } from "../contracts.ts"
+import type { AdminCommand, ExchangeProof, Secret, Target, Telegram, Vault } from "../contracts.ts"
 import type { Exchanges } from "./exchanges.ts"
 import { initialPolicy, invalid, protect, unauthorized } from "./schema.ts"
 
@@ -31,7 +31,7 @@ export const botOperations = (
 
   // Commit code consumption before getMe. A failed lookup cannot turn one code
   // into an open-ended token verification endpoint or hold the database lock.
-  const enroll = Effect.fn("Registry.enroll")(function* (code: Secret, token: Secret) {
+  const enroll = Effect.fn("Registry.enroll")(function* (code: ExchangeProof, token: Secret) {
     const raw = Redacted.value(token)
     if (!validToken(raw)) return yield* invalid()
     const { actor, intent, actorRevision } = yield* exchange.consume(code, "enroll")

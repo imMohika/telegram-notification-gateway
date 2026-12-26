@@ -14,6 +14,7 @@ import { sendAuthorized } from "./queued.ts"
 import { Limits } from "../services/limits.ts"
 import { mediaType, parsePayload } from "../telegram/index.ts"
 import { exchange, parseRoute } from "./request.ts"
+import { miniApp } from "./miniapp.ts"
 import { localFailure, protectResponse } from "./response.ts"
 
 const unavailable = () => new GatewayError({ kind: "Unavailable" })
@@ -33,6 +34,7 @@ const prepareSend = Effect.fnUntraced(function* (auth: Auth, method: Method, inp
 
 const dispatch = Effect.fnUntraced(function* (request: Request, entry: Activity, peer?: string) {
   const url = new URL(request.url)
+  if (url.pathname.startsWith("/miniapp/")) return yield* miniApp(request, url)
   if (url.pathname === "/metrics") return yield* metricsResponse(request)
   if (url.pathname === "/health/live" || url.pathname === "/health/ready") {
     if (request.method !== "GET") return yield* new GatewayError({ kind: "MethodNotAllowed" })
@@ -117,7 +119,7 @@ export const handleRequest = Effect.fnUntraced(function* (request: Request, peer
     credentialId: null, outcome: "denied", status: 499, durationMs: 0, category: null,
   }
   const pathname = new URL(request.url).pathname
-  const isControl = pathname === "/metrics" || pathname.startsWith("/health/") || pathname.startsWith("/exchange/") || pathname.startsWith("/telegram/")
+  const isControl = pathname.startsWith("/miniapp/") || pathname === "/metrics" || pathname.startsWith("/health/") || pathname.startsWith("/exchange/") || pathname.startsWith("/telegram/")
   return yield* dispatch(request, entry, peer).pipe(
     Effect.catchDefect(() => Effect.fail(unavailable())),
     Effect.catch((error) => {
@@ -127,7 +129,9 @@ export const handleRequest = Effect.fnUntraced(function* (request: Request, peer
     }),
     Effect.map((response) => {
       entry.status = response.status
-      return protectResponse(response, requestId, pathname === "/metrics" && response.ok)
+      const format = !response.ok ? "json" : pathname === "/metrics" ? "metrics"
+        : pathname.startsWith("/miniapp/") && request.method === "GET" ? "html" : "json"
+      return protectResponse(response, requestId, format)
     }),
     Effect.ensuring(isControl ? Effect.void : finish(entry)),
     Effect.annotateLogs({ requestId }),

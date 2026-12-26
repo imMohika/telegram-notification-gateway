@@ -101,6 +101,64 @@ for (const [purpose, description, result] of [
   } }
 }
 
+const signed = (fields: object) => object({ initData: secret, ...fields })
+const texts = { type: "array", items: text }
+const uuid = { ...text, format: "uuid" }
+const boolean = { type: "boolean" }
+const accessFields = {
+  methods: { type: "array", items: { enum: methods }, uniqueItems: true },
+  destinations: { enum: ["allowlist", "any", "inherit"] },
+  chats: { ...texts, maxItems: 100, uniqueItems: true }, limit: { type: "integer", minimum: 1, maximum: 100000 },
+}
+const outcomes = { enum: ["all", "attention", "failures", "denied", "unknown"] }
+const options = { type: "array", items: object({ id: text, name: text }) }
+const activityResult = object({
+  bots: options, credentials: options, outcome: outcomes, more: boolean,
+  entries: { type: "array", maxItems: 10, items: object({
+    at: { type: "integer" }, method: { type: ["string", "null"] }, status: { type: "integer" },
+    outcome: text, durationMs: { type: "number" }, requestId: text, bot: text, credential: text,
+  }) },
+})
+for (const [purpose, summary, input, result] of [
+  ["claim", "Claim a credential once", signed({}), object({ token: text })],
+  ["enroll", "Submit a bot token for approval", signed({ token: secret }), object({ status: { const: "pending" } })],
+  ["webhook", "Register a receiver and reveal the signing key once", signed({ url: { ...secret, format: "uri" } }), object({ signing_key: text })],
+  ["intake", "Apply the confirmed relay callback change", signed({ token: secret }), object({ enabled: boolean })],
+  ["diagnostics", "Run the reviewed relay check or confirmed test delivery", signed({ token: secret }), { const: true }],
+  ["permissions", "Load, review or confirm permissions for the selected record", { oneOf: [
+    signed({ action: { const: "load" } }), signed({ action: { const: "review" }, ...accessFields }),
+    signed({ action: { const: "save" }, reviewId: uuid }),
+  ] }, { oneOf: [
+    object({ name: text, kind: { enum: ["bot", "credential"] }, availableMethods: texts, policy: object(accessFields), restrictions: texts }),
+    object({ reviewId: uuid, changes: texts, warnings: texts, effective: { type: "array", items: object({ name: text, details: text }) } }),
+    object({ saved: { const: true } }),
+  ] }],
+  ["activity", "Filter recent activity within the current menu scope", {
+    ...signed({ botId: text, credentialId: text, outcome: outcomes, offset: { type: "integer", minimum: 0 } }),
+    required: ["initData"],
+  }, { ...activityResult, properties: { ...activityResult.properties, fixedBot: text, fixedCredential: text } }],
+  ["simulator", "Load examples or evaluate a JSON request without dispatch", { oneOf: [
+    signed({}), signed({ method: { enum: methods }, json: { ...secret, maxLength: 131072 } }),
+  ] }, { oneOf: [
+    object({ bot: text, credential: text, examples: { type: "object", additionalProperties: text } }), object({ decision: text }),
+  ] }],
+] as const) {
+  routes["/miniapp/" + purpose + "/{exchangeId}"] = {
+    parameters: [path("exchangeId", uuid, "Controller-issued session or exchange reference")],
+    get: {
+      operationId: "miniAppPage_" + purpose, summary: "Open the controller Mini App without submitting the form",
+      responses: { "200": { description: "Private controller form", content: { "text/html": { schema: text } } }, default: problem },
+    },
+    post: {
+      operationId: "miniAppSubmit_" + purpose, summary,
+      description: "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+      parameters: [{ name: "Origin", in: "header", required: true, schema: text, description: "Configured gateway origin" }],
+      requestBody: { required: true, content: json(input) },
+      responses: { [purpose === "enroll" ? 202 : 200]: reply(summary, envelope(result)), default: problem },
+    },
+  }
+}
+
 routes["/telegram/{opaqueId}"] = { post: {
   operationId: "telegramIntake", summary: "Telegram webhook for an enabled bot. Only authorized callback queries produce events.",
   security: [{ telegramSecret: [] }], parameters: [path("opaqueId", secret, "Per-bot secret path segment")],

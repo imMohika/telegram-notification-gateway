@@ -12,6 +12,8 @@ This is the v1.3.0 design contract. See the [operator guide](./controller.md) fo
 
 ## Home and inventory
 
+The [Mini App tools](./controller.md#tools-on-the-current-menu) supplement the inline menus. **Edit permissions in Mini App** opens from a saved bot or credential. **Filter activity in Mini App** preserves the current scope. **Open request simulator** appears after binding selection. Moving to a different menu invalidates those tools. One-time exchange forms follow the exchange deadline independently.
+
 | Entry and message | Controls and outcome |
 | --- | --- |
 | `/start` or verified private pairing. “Notification gateway · Online” followed by role, active bots and unexpired active credentials, pending registrations, sends, failed requests, denials and unknown outcomes. With no bots, “You haven’t connected a bot yet.” | **Add a bot** opens setup. **Managed bots** and **Relay allowlist** open filtered lists. **Credentials** opens all visible grants. **Members** and **Permissions** open owner tools. **Activity**, **Reports**, **Audit history**, **Notifications** and **Settings** open the screens below. **Needs attention** opens today’s unsuccessful requests. |
@@ -27,7 +29,7 @@ Home counts only visible records since 00:00 UTC. Count each accepted send once,
 | Step and message | Controls, persistence and recovery |
 | --- | --- |
 | 1. **Add a bot**. “How will this bot be used?” Explain who retains the Telegram token. | **Create a new Telegram bot** requests a native picker. If unavailable, enable management in BotFather or use **Connect an existing bot**. Confirm the returned identity before retrieving the token. **Connect an existing bot** opens managed enrollment. **Register a relay bot** opens relay enrollment. The caller retains its approved relay token. |
-| “One-time enrollment code” or “One-time credential claim”. Show HTTPS endpoint, five-minute deadline and bearer instructions. | **Copy one-time code** copies locally. **Review registrations** or **View credentials** reloads inventory. A consumed or expired code cannot be shown twice. Review pending and active records first. Request another enrollment or issue a replacement claim only if needed. |
+| “One-time enrollment code” or “One-time credential claim”. Show the five-minute deadline and the HTTPS alternative. | **Connect bot** or **Claim credential** opens the [owner Mini App](controller.md#private-mini-app). **Copy one-time code** supports private handoff. **Review registrations** or **View credentials** reloads inventory. Check saved records before requesting a replacement. |
 | “@build_bot · managed”, “Status · pending”, verified ID and submission reference. | **Approve** → **Confirm** activates precisely this submission. New bots have an empty destination allowlist. **Deny** → **Confirm** discards the candidate. Unapproved candidates expire after 15 minutes. Neither cancellation nor denial deletes a Telegram bot created previously. |
 | 2. **Choose destinations**. “Bot approved. It cannot send until you choose a destination.” | **Pick a chat** requests a group or channel. **Chat IDs** accepts numeric IDs. Explicit IDs replace inheritance. **Any chat** broadens access. A selection does not verify posting rights. Nothing changes until policy confirmation. |
 | 3. **Permissions**. “Draft · @build_bot”. | **Presets** or **Methods**, **Rate limit**, **Content rules** and **Chat IDs** change the draft. **Review changes** then **Confirm** saves the bot policy. From now on, existing callers use it. **Cancel** keeps the saved bot. |

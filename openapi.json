@@ -2389,6 +2389,1390 @@
         }
       }
     },
+    "/miniapp/claim/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_claim",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_claim",
+        "summary": "Claim a credential once",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "initData": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "initData"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Claim a credential once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "token": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "token"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/enroll/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_enroll",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_enroll",
+        "summary": "Submit a bot token for approval",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "initData": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "initData",
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Submit a bot token for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "pending"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/webhook/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_webhook",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_webhook",
+        "summary": "Register a receiver and reveal the signing key once",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "initData": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "url": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "format": "uri"
+                  }
+                },
+                "required": [
+                  "initData",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Register a receiver and reveal the signing key once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "signing_key": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "signing_key"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/intake/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_intake",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_intake",
+        "summary": "Apply the confirmed relay callback change",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "initData": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "initData",
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Apply the confirmed relay callback change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "enabled"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/diagnostics/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_diagnostics",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_diagnostics",
+        "summary": "Run the reviewed relay check or confirmed test delivery",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "initData": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "initData",
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Run the reviewed relay check or confirmed test delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/permissions/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_permissions",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_permissions",
+        "summary": "Load, review or confirm permissions for the selected record",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "initData": {
+                        "type": "string",
+                        "writeOnly": true
+                      },
+                      "action": {
+                        "const": "load"
+                      }
+                    },
+                    "required": [
+                      "initData",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "initData": {
+                        "type": "string",
+                        "writeOnly": true
+                      },
+                      "action": {
+                        "const": "review"
+                      },
+                      "methods": {
+                        "type": "array",
+                        "items": {
+                          "enum": [
+                            "getMe",
+                            "sendMessage",
+                            "sendPhoto",
+                            "sendDocument",
+                            "sendMediaGroup",
+                            "sendRichMessage",
+                            "editMessageText",
+                            "editMessageReplyMarkup",
+                            "getUpdates",
+                            "answerCallbackQuery"
+                          ]
+                        },
+                        "uniqueItems": true
+                      },
+                      "destinations": {
+                        "enum": [
+                          "allowlist",
+                          "any",
+                          "inherit"
+                        ]
+                      },
+                      "chats": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 100,
+                        "uniqueItems": true
+                      },
+                      "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "initData",
+                      "action",
+                      "methods",
+                      "destinations",
+                      "chats",
+                      "limit"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "initData": {
+                        "type": "string",
+                        "writeOnly": true
+                      },
+                      "action": {
+                        "const": "save"
+                      },
+                      "reviewId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "initData",
+                      "action",
+                      "reviewId"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Load, review or confirm permissions for the selected record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "bot",
+                                "credential"
+                              ]
+                            },
+                            "availableMethods": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "policy": {
+                              "type": "object",
+                              "properties": {
+                                "methods": {
+                                  "type": "array",
+                                  "items": {
+                                    "enum": [
+                                      "getMe",
+                                      "sendMessage",
+                                      "sendPhoto",
+                                      "sendDocument",
+                                      "sendMediaGroup",
+                                      "sendRichMessage",
+                                      "editMessageText",
+                                      "editMessageReplyMarkup",
+                                      "getUpdates",
+                                      "answerCallbackQuery"
+                                    ]
+                                  },
+                                  "uniqueItems": true
+                                },
+                                "destinations": {
+                                  "enum": [
+                                    "allowlist",
+                                    "any",
+                                    "inherit"
+                                  ]
+                                },
+                                "chats": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "maxItems": 100,
+                                  "uniqueItems": true
+                                },
+                                "limit": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 100000
+                                }
+                              },
+                              "required": [
+                                "methods",
+                                "destinations",
+                                "chats",
+                                "limit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "restrictions": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "kind",
+                            "availableMethods",
+                            "policy",
+                            "restrictions"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "reviewId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "changes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "effective": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "details": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "details"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "reviewId",
+                            "changes",
+                            "warnings",
+                            "effective"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "saved": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "saved"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/activity/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_activity",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_activity",
+        "summary": "Filter recent activity within the current menu scope",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "initData": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "botId": {
+                    "type": "string"
+                  },
+                  "credentialId": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "enum": [
+                      "all",
+                      "attention",
+                      "failures",
+                      "denied",
+                      "unknown"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "initData"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Filter recent activity within the current menu scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "bots": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "credentials": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "outcome": {
+                          "enum": [
+                            "all",
+                            "attention",
+                            "failures",
+                            "denied",
+                            "unknown"
+                          ]
+                        },
+                        "more": {
+                          "type": "boolean"
+                        },
+                        "entries": {
+                          "type": "array",
+                          "maxItems": 10,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "at": {
+                                "type": "integer"
+                              },
+                              "method": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "status": {
+                                "type": "integer"
+                              },
+                              "outcome": {
+                                "type": "string"
+                              },
+                              "durationMs": {
+                                "type": "number"
+                              },
+                              "requestId": {
+                                "type": "string"
+                              },
+                              "bot": {
+                                "type": "string"
+                              },
+                              "credential": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "at",
+                              "method",
+                              "status",
+                              "outcome",
+                              "durationMs",
+                              "requestId",
+                              "bot",
+                              "credential"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "fixedBot": {
+                          "type": "string"
+                        },
+                        "fixedCredential": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "bots",
+                        "credentials",
+                        "outcome",
+                        "more",
+                        "entries"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/simulator/{exchangeId}": {
+      "parameters": [
+        {
+          "name": "exchangeId",
+          "in": "path",
+          "required": true,
+          "description": "Controller-issued session or exchange reference",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "miniAppPage_simulator",
+        "summary": "Open the controller Mini App without submitting the form",
+        "responses": {
+          "200": {
+            "description": "Private controller form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "miniAppSubmit_simulator",
+        "summary": "Load examples or evaluate a JSON request without dispatch",
+        "description": "Requires fresh Telegram-signed initData for the account that opened the private controller menu.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Configured gateway origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "initData": {
+                        "type": "string",
+                        "writeOnly": true
+                      }
+                    },
+                    "required": [
+                      "initData"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "initData": {
+                        "type": "string",
+                        "writeOnly": true
+                      },
+                      "method": {
+                        "enum": [
+                          "getMe",
+                          "sendMessage",
+                          "sendPhoto",
+                          "sendDocument",
+                          "sendMediaGroup",
+                          "sendRichMessage",
+                          "editMessageText",
+                          "editMessageReplyMarkup",
+                          "getUpdates",
+                          "answerCallbackQuery"
+                        ]
+                      },
+                      "json": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 131072
+                      }
+                    },
+                    "required": [
+                      "initData",
+                      "method",
+                      "json"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Load examples or evaluate a JSON request without dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "result": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "bot": {
+                              "type": "string"
+                            },
+                            "credential": {
+                              "type": "string"
+                            },
+                            "examples": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "bot",
+                            "credential",
+                            "examples"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "decision": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "decision"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Local or Telegram error. Check X-Request-Id before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/telegram/{opaqueId}": {
       "post": {
         "operationId": "telegramIntake",

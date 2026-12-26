@@ -9,7 +9,7 @@ import { strictJson } from "../telegram/json.ts"
 import { preparePayload } from "../telegram/payload.ts"
 import { back, button, pageSize, pagination, prompt, status, type Render, type Step } from "./ui.ts"
 
-const examples: Record<Method, string> = {
+export const examples: Record<Method, string> = {
   getMe: "{}",
   sendMessage: '{"chat_id":-100123,"text":"Test"}',
   sendRichMessage: '{"chat_id":-100123,"rich_message":{"markdown":"**Test**"}}',
@@ -26,7 +26,7 @@ const fields = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
 
 // Re-read the binding at the final step. A dialog is never a snapshot of
 // permissions, and running a simulation must not consume a quota or send.
-const simulate = Effect.fn("controller.simulate")(function* (
+export const simulate = Effect.fn("controller.simulate")(function* (
   credentialId: string | null, botId: string, method: Method, json: string,
 ) {
   const { credentials, bots } = yield* Registry.use((registry) => registry.snapshot())
@@ -102,7 +102,11 @@ function chooseMethod(credentialId: string | null, botId: string, cancel: Step):
       ))]
     })
     rows.push([back(cancel)])
-    return { text: "Simulate a request\n\nCheck current permissions without spending quota.", rows }
+    return {
+      text: "Simulate a request\n\nCheck current permissions without spending quota.",
+      tool: { purpose: "simulator" as const, scope: { botId, ...(credentialId ? { credentialId } : {}) } },
+      rows,
+    }
   })
 }
 

@@ -3,7 +3,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { Clock, Context, Effect, Layer, Redacted, Schema, Semaphore } from "effect"
 import { records } from "../database/records.ts"
 import { validToken } from "../security/vault.ts"
-import { GatewayError, Settings, Vault, type Result, type Secret, type Target } from "../services/contracts.ts"
+import { GatewayError, Settings, Vault, type ExchangeProof, type Result, type Secret, type Target } from "../services/contracts.ts"
+import { exchangeLinks } from "../services/exchange-links.ts"
 import { Limits } from "../services/limits.ts"
 import { Actor, Mode, invalid, protect, unauthorized } from "../services/registry/schema.ts"
 import { clickInput, postPath, relayInput, type IncomingClick } from "./intake-input.ts"
@@ -13,7 +14,8 @@ export type { IncomingClick } from "./intake-input.ts"
 
 export class Intake extends Context.Service<Intake, {
   status: (botId: string) => Result<{ enabled: boolean; pending: boolean; revision: number }>
-  configure: (actor: string, target: Target, enable: boolean, revision: number) => Result<Secret | null>
+  configure: (actor: string, target: Target, enable: boolean, revision: number, exchangeId?: string) => Result<Secret | null>
+  redeem: (input: { code: ExchangeProof; token: Secret }) => Result<Response>
   exchange: (request: Request) => Result<Response>
   receive: (request: Request) => Result<IncomingClick | null>
 }>()("gateway/inbound/Intake") {}
@@ -52,6 +54,7 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
   const { sql, audit } = yield* records
   const settings = yield* Settings
   const vault = yield* Vault
+  const links = exchangeLinks(vault, "intake-code")
   const limits = yield* Limits
   const telegram = yield* webhookAdmin
   // Serialize owner changes in our single process. SQLite stays available to
@@ -79,11 +82,10 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
     return bot
   })
 
-  const issue = Effect.fnUntraced(function* (action: Intent) {
+  const issue = Effect.fnUntraced(function* (action: Intent, exchangeId?: string) {
     const { target, actor, enable, revision } = action
     const bot = yield* current(action)
-    const code = vault.generate("code")
-    const expiry = (yield* Clock.currentTimeMillis) + 5 * 60_000
+    const { code, fingerprint, expiresAt } = links.issue(actor, yield* Clock.currentTimeMillis, exchangeId)
     // Supersede outstanding confirmations without changing the installed hook.
     yield* sql`INSERT INTO telegram_intake (botId, tokenRevision, revision, state)
       VALUES (${target.id}, ${bot.tokenRevision}, 1, 'disabled')
@@ -91,7 +93,7 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
     yield* sql`INSERT OR REPLACE INTO telegram_intake_codes
         (botId, botRevision, intakeRevision, actor, enable, fingerprint, expiresAt)
       VALUES (${target.id}, ${target.revision}, ${revision + 1}, ${actor}, ${enable ? 1 : 0},
-        ${vault.fingerprint("intake-code", code)}, ${expiry})`
+        ${fingerprint}, ${expiresAt})`
     yield* audit(actor, enable ? "intake.enable.requested" : "intake.disable.requested", target.id)
     return code
   }, sql.withTransaction)
@@ -134,21 +136,22 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
   })
 
   const configure = Effect.fn("Intake.configure")(function* (
-    actor: string, target: Target, enable: boolean, revision: number,
+    actor: string, target: Target, enable: boolean, revision: number, exchangeId?: string,
   ) {
     const action = yield* Schema.decodeUnknownEffect(intent)({ actor, target, enable, revision }).pipe(Effect.mapError(invalid))
     const bot = yield* current(action)
     if (!enable && bot.state === "disabled") return yield* invalid()
-    if (bot.mode === "relay") return yield* issue(action)
+    if (bot.mode === "relay") return yield* issue(action, exchangeId)
     if (!bot.ciphertext) return yield* new GatewayError({ kind: "Unavailable" })
     yield* apply(action, bot, yield* vault.decrypt(target.id, bot.ciphertext))
     return null
   }, exclusive, protect)
 
-  const redeem = Effect.fnUntraced(function* ({ code, token }: { code: Secret; token: Secret }) {
+  const redeem = Effect.fnUntraced(function* ({ code, token }: { code: ExchangeProof; token: Secret }) {
     const now = yield* Clock.currentTimeMillis
+    const fingerprint = yield* links.resolve(code, now)
     const [grant] = yield* sql`DELETE FROM telegram_intake_codes WHERE expiresAt > ${now}
-      AND fingerprint = ${vault.fingerprint("intake-code", code)} RETURNING *`.pipe(
+      AND fingerprint = ${fingerprint} RETURNING *`.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(issued))),
     )
     if (!grant || (yield* lookupMember(sql, settings, grant.actor))?.role !== "owner") return yield* unauthorized()
@@ -160,7 +163,7 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
     if (bot.mode !== "relay") return yield* unauthorized()
     yield* apply(action, bot, token)
     return Response.json({ ok: true, result: { enabled: action.enable } }, { headers: { "cache-control": "no-store" } })
-  }, exclusive)
+  }, exclusive, protect)
 
   const exchange = Effect.fn("Intake.exchange")(function* (request: Request) {
     yield* limits.exchange
@@ -189,5 +192,5 @@ export const IntakeLive = Layer.effect(Intake, Effect.gen(function* () {
     return yield* clickInput(request, { botId, tokenRevision, intakeRevision })
   }, protect)
 
-  return Intake.of({ status, configure, exchange, receive })
+  return Intake.of({ status, configure, redeem, exchange, receive })
 }))

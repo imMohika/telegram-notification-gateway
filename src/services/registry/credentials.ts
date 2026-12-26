@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { Clock, Effect } from "effect"
 import type { BotRow, Records } from "../../database/records.ts"
-import type { AdminCommand, CredentialKind, Secret, Target, Vault } from "../contracts.ts"
+import type { AdminCommand, CredentialKind, ExchangeProof, Target, Vault } from "../contracts.ts"
 import { incident } from "../incidents.ts"
 import type { Exchanges } from "./exchanges.ts"
 import { invalid, protect, unauthorized } from "./schema.ts"
@@ -54,7 +54,7 @@ export const credentialOperations = (db: Records, vault: Vault["Service"], excha
 
   // Validate against today's rows while holding the same write transaction as
   // redemption. Nothing changes for callers until the new secret is claimed.
-  const claim = Effect.fn("Registry.claim")(function* (code: Secret) {
+  const claim = Effect.fn("Registry.claim")(function* (code: ExchangeProof) {
     const { actor, intent } = yield* exchange.consume(code, "claim")
     if (intent.op === "enroll") return yield* unauthorized()
     const current = intent.op === "rotate" ? yield* db.credential(intent.target) : null

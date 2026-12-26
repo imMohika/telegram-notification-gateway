@@ -2,7 +2,8 @@ import { lookupMember } from "../services/members.ts"
 import { randomBytes } from "node:crypto"
 import { Clock, Context, Effect, Layer, Redacted, Schema } from "effect"
 import { records } from "../database/records.ts"
-import { Settings, Vault, type Result, type Secret } from "../services/contracts.ts"
+import { Settings, Vault, type ExchangeProof, type Result, type Secret } from "../services/contracts.ts"
+import { exchangeLinks } from "../services/exchange-links.ts"
 import { scopeDenial } from "../services/policy.ts"
 import { Actor, invalid, protect, unauthorized } from "../services/registry/schema.ts"
 import { conflict, forbidden, grants, Rules, type Grant, type Recipient } from "./access.ts"
@@ -34,8 +35,8 @@ interface Status {
 
 export class Channels extends Context.Service<Channels, {
   status: (recipient: Recipient) => Result<Status>
-  configure: (actor: string, target: Target, mode: "poll" | "webhook" | "off", rules: Rules) => Result<Secret | null>
-  exchange: (code: Secret, input: unknown) => Result<Secret>
+  configure: (actor: string, target: Target, mode: "poll" | "webhook" | "off", rules: Rules, exchangeId?: string) => Result<Secret | null>
+  exchange: (code: ExchangeProof, input: unknown) => Result<Secret>
   redrive: (actor: string, target: Target) => Result<void>
 }>()("gateway/Channels") {}
 
@@ -47,6 +48,7 @@ function targetOf(grant: Grant): Target {
 export const ChannelsLive = Layer.effect(Channels, Effect.gen(function* () {
   const settings = yield* Settings
   const vault = yield* Vault
+  const links = exchangeLinks(vault, "callback")
   const push = yield* Push
   const { sql, audit } = yield* records
   const grantFor = grants(sql, vault.controllerId)
@@ -97,7 +99,7 @@ export const ChannelsLive = Layer.effect(Channels, Effect.gen(function* () {
   })
 
   const configure = Effect.fn("Channels.configure")(function* (
-    actor: string, target: Target, mode: "poll" | "webhook" | "off", rules: Rules,
+    actor: string, target: Target, mode: "poll" | "webhook" | "off", rules: Rules, exchangeId?: string,
   ) {
     const intent = yield* Schema.decodeUnknownEffect(Intent)({ actor, target, rules }).pipe(Effect.mapError(invalid))
     if (mode !== "webhook") {
@@ -105,9 +107,7 @@ export const ChannelsLive = Layer.effect(Channels, Effect.gen(function* () {
       return null
     }
     yield* check(actor, target)
-    const code = vault.generate("code")
-    const fingerprint = vault.fingerprint("callback", code)
-    const expiresAt = (yield* Clock.currentTimeMillis) + 300_000
+    const { code, fingerprint, expiresAt } = links.issue(actor, yield* Clock.currentTimeMillis, exchangeId)
     const { botId, credentialId } = target
     yield* sql`INSERT OR REPLACE INTO callback_codes (fingerprint, botId, owner, intent, expiresAt)
       VALUES (${fingerprint}, ${botId}, ${credentialId ?? ""}, ${JSON.stringify(intent)}, ${expiresAt})`
@@ -127,11 +127,11 @@ export const ChannelsLive = Layer.effect(Channels, Effect.gen(function* () {
     return Redacted.make(key)
   }, sql.withTransaction, protect)
 
-  const exchange = Effect.fn("Channels.exchange")(function* (code: Secret, input: unknown) {
+  const exchange = Effect.fn("Channels.exchange")(function* (code: ExchangeProof, input: unknown) {
     const { url } = yield* Schema.decodeUnknownEffect(endpointInput, { onExcessProperty: "error" })(input)
       .pipe(Effect.mapError(invalid))
-    const fingerprint = vault.fingerprint("callback", code)
     const now = yield* Clock.currentTimeMillis
+    const fingerprint = yield* links.resolve(code, now)
     // No network activity without an outstanding owner-issued code. Check it
     // again inside the write transaction after resolving the destination.
     const [row] = yield* sql`SELECT 1 FROM callback_codes WHERE fingerprint = ${fingerprint} AND expiresAt > ${now}`

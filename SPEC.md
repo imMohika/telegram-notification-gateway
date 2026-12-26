@@ -231,6 +231,10 @@ Use dedicated HTTPS endpoints for secret transfer. The [Bun CLI](./README.md#use
 
 Bind each exchange code to one purpose and actor or intended grant. Store its fingerprint only. Rate-limit attempts and prevent replay under concurrent requests. At redemption, recheck bot, credential and policy revisions in the same transaction that consumes the claim. Reject stale claims after suspension, revocation, token replacement, a policy change or a competing rotation.
 
+The issuing owner can also use a [private Telegram Mini App](./deploy/controller.md#private-mini-app) for enrollment, token replacement, issuance, rotation, webhook setup, relay intake and relay diagnostics. GET serves only a form at a nonsecret exchange reference. POST requires the configured HTTPS origin and [signed Telegram launch data](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app) less than five minutes old. Match the verified Telegram user to the issuing owner and enforce the original exchange purpose, deadline and single-use transaction across both transports. Keep approval in the controller. A diagnostic check can send a real test only after a separate controller confirmation. Never persist launch data or returned credentials in browser storage.
+
+The [interactive tools](./deploy/controller.md#tools-on-the-current-menu) use the same signed launch validation. Bind each session to the current private menu, actor, role, membership revision, scope and five-minute deadline. Allow scoped readers to filter Activity and simulate requests without sending. Only owners can review and save a changed policy. Accept a one-use review reference at confirmation and recheck target revisions before committing.
+
 Treat codes as temporary bearer secrets. Keep them out of URLs and callback data. Never send durable credentials in chat. Losing the one-time response requires a new issuance or rotation.
 
 ## 3. AI system requirements
