@@ -1,5 +1,5 @@
-import { isIP } from "node:net"
-import { Clock, Effect, Schema } from "effect"
+import { Clock, Effect, Option, Result, Schema } from "effect"
+import { IpNetwork, NetAddress } from "effect/net"
 import type { SqlClient } from "effect/sql"
 import type { Records } from "../database/records.ts"
 import { GatewayError, type Settings, type Target } from "./contracts.ts"
@@ -8,23 +8,15 @@ import { invalid, protect } from "./registry/schema.ts"
 
 export type NetworkScope = "bot" | "credential"
 
-// Parse IPv6 through the URL standard's canonical eight hex groups. Treat
-// IPv4-mapped socket addresses exactly like their native IPv4 equivalents.
+// A dual-stack socket may present its IPv4 peer as an IPv6 mapped address.
 function address(value: string) {
-  if (value.includes("%")) return
-  const family = isIP(value)
-  if (family === 4) {
-    return { width: 32, bits: value.split(".").reduce((n, octet) => (n << 8n) | BigInt(octet), 0n) }
+  const parsed = NetAddress.ipFromString(value)
+  if (Result.isFailure(parsed)) return
+  const ip = parsed.success
+  if (NetAddress.isIpv6Address(ip) && NetAddress.isIpv4Mapped(ip)) {
+    return Option.getOrUndefined(NetAddress.fromIpv4Mapped(ip))
   }
-  if (family !== 6) return
-  const host = URL.parse("http://[" + value + "]/")?.hostname.slice(1, -1)
-  if (!host) return
-  const [a, b] = host.split("::")
-  const left = a ? a.split(":") : []
-  const right = b ? b.split(":") : []
-  const groups = [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right]
-  const bits = groups.reduce((n, group) => (n << 16n) | BigInt("0x" + group), 0n)
-  return bits >> 32n === 65535n ? { width: 32, bits: bits & 0xffffffffn } : { width: 128, bits }
+  return ip
 }
 
 function range(input: string) {
@@ -33,9 +25,11 @@ function range(input: string) {
   const ip = address(host)
   if (!ip) return
   // Mapped IPv6 literals are accepted as hosts only, avoiding ambiguous prefixes.
-  if (prefix !== undefined && ip.width === 32 && host.includes(":")) return
-  const length = prefix === undefined ? ip.width : Number(prefix)
-  if (length <= ip.width) return { ...ip, shift: BigInt(ip.width - length) }
+  const ipv4 = NetAddress.isIpv4Address(ip)
+  if (prefix !== undefined && ipv4 && host.includes(":")) return
+  const length = prefix === undefined ? (ipv4 ? 32 : 128) : Number(prefix)
+  const network = IpNetwork.fromAddress(ip, length)
+  return Result.isSuccess(network) ? network.success : undefined
 }
 
 export const Network = Schema.String.check(Schema.isMaxLength(64), Schema.makeFilter((s) => !!range(s)))
@@ -46,7 +40,7 @@ export function allows(cidrs: readonly string[] | null, ip?: string) {
   const client = ip && address(ip)
   return !!client && cidrs.some((entry) => {
     const network = range(entry)
-    return network && network.width === client.width && (client.bits >> network.shift) === (network.bits >> network.shift)
+    return network && IpNetwork.contains(network, client)
   })
 }
 
