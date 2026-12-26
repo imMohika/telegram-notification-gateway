@@ -1,15 +1,16 @@
+import { Push, processPush } from "../src/inbound/push.ts"
 import { Diagnostics } from "../src/services/diagnostics.ts"
 import { diagnostics } from "../src/controller/diagnostics.ts"
 import { records } from "../src/database/records.ts"
 import { setNetworks } from "../src/services/networks.ts"
 import { Settings } from "../src/services/contracts.ts"
 import { expect, test } from "bun:test"
-import { Context, Effect, Fiber, Redacted } from "effect"
+import { Context, Effect, Fiber, Layer, Redacted } from "effect"
 import { SqlClient } from "effect/sql"
 import { Api } from "grammy"
 import { Operator, type Page, type Step } from "../src/controller/ui.ts"
 import { home } from "../src/controller/views.ts"
-import { Channels } from "../src/inbound/channels.ts"
+import { Channels, ChannelsLive } from "../src/inbound/channels.ts"
 import { Intake } from "../src/inbound/intake.ts"
 import { Inbox } from "../src/inbound/inbox.ts"
 import { methods, type BotRecord, type CredentialRecord } from "../src/services/contracts.ts"
@@ -505,4 +506,36 @@ test("an open poll loses access after a network restriction changes", () =>
     yield* setNetworks(yield* records.pipe(Effect.provideContext(fx.context)), Context.get(fx.context, Settings))(
       actor, "credential", item!, ["192.0.2.0/24"])
     expect((yield* Fiber.join(watch)).status).toBe(403)
+  }))))
+
+test("delivery diagnostics use the existing webhook consumer and reflect its acknowledgement", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { fx, bot, item, recipient, click } = yield* setup()
+    const local = yield* Layer.build(Layer.fresh(ChannelsLive).pipe(Layer.provide(Layer.mock(Push, {
+      validate: () => Effect.void,
+    })))).pipe(Effect.provideContext(fx.context))
+    const channels = Context.get(local, Channels)
+    const previous = yield* channels.status(recipient)
+    const code = yield* channels.configure(actor, previous.target, "webhook", rules)
+    const key = yield* channels.exchange(code!, { url: "https://receiver.example/events" })
+    const start = yield* screen(fx, diagnostics(bot, item!.id, home(), String(chat)))
+    const review = yield* choose(fx, start, "Test delivery")
+    expect(review.text).toContain("live webhook")
+    const sent = yield* choose(fx, review, "Confirm")
+    yield* click(fx.upstream.lastHandle, 28)
+    const waiting = yield* choose(fx, sent, "‹ Back")
+    expect(waiting.text).toContain("Click · ready")
+    let received = false
+    const receiver = Push.of({
+      validate: () => Effect.die("Unexpected endpoint replacement"),
+      send: (job) => job.reauthorize().pipe(Effect.map(() => {
+        received = Redacted.value(job.key) === Redacted.value(key) && Redacted.value(job.body).includes("tng-test.")
+        return { status: 204 }
+      })),
+    })
+    expect(yield* processPush.pipe(Effect.provideContext(Context.add(fx.context, Push, receiver)))).toBeTrue()
+    expect(received).toBeTrue()
+    const after = yield* choose(fx, waiting, "Refresh")
+    expect(after.text).toContain("Click · delivered")
+    expect((yield* channels.status(recipient)).mode).toBe("webhook")
   }))))
