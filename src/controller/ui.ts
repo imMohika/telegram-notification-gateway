@@ -25,6 +25,7 @@ export interface Page {
   text: string
   rows: readonly (readonly Button[])[]
   code?: Secret
+  example?: string
   picker?: Picker
   input?: (value: string) => Step
 }

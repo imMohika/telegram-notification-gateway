@@ -25,7 +25,7 @@ export const showHome = Effect.fn("pilot.controller.home")(function* (bot: Bot, 
         const home = ["Managed bots", "Relay allowlist", "Credentials", "Settings"].every((s) => labels.includes(s))
         if (method === "sendMessage" && home) shown = true
         if (method === "editMessageText" && shown) {
-          if (labels.length === 1 && labels[0]?.includes("Back") && "text" in payload &&
+          if (labels.includes("‹ Back") && "text" in payload &&
             typeof payload.text === "string" && payload.text.startsWith("Gateway settings")) openedSettings = true
           if (openedSettings && home) Deferred.doneUnsafe(navigated, Effect.void)
         }

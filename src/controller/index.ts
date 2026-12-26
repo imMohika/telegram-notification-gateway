@@ -18,6 +18,7 @@ interface Session {
   rows: (Button & { nonce: string })[][]
   input: Page["input"]
   copy: Page["code"] | null
+  example: Page["example"]
 }
 
 // grammY treats menu coordinates as hexadecimal. Validate the whole coordinate
@@ -27,12 +28,39 @@ function currentButton(session: Session, data: string | undefined) {
   if (!data) return false
   const [id, row, col, nonce] = data.split("/", 4)
   if (id !== "ctl" || !validCoordinate(row) || !validCoordinate(col) || !nonce) return false
-  const offset = session.copy === undefined ? 0 : 1
+  const offset = session.copy === undefined && !session.example ? 0 : 1
   return session.rows[parseInt(row, 16) - offset]?.[parseInt(col, 16)]?.nonce === nonce
 }
 
 const ttl = 5 * 60_000
 const outdated = "This menu expired. Open /start again."
+
+// Long lists of numeric IDs, topics or IPv6 ranges may exceed Telegram's
+// message limit. Never truncate a grant review or repeat an action to page it.
+function fit(page: Page): Page {
+  if (page.text.length <= 4000 || page.code || page.picker) return page
+  const chunks: string[] = []
+  let rest = page.text
+  while (rest.length > 3900) {
+    const stop = Math.max(rest.lastIndexOf("\n", 3900), rest.lastIndexOf(", ", 3900))
+    const at = stop > 500 ? stop + 1 : /[\uD800-\uDBFF]/.test(rest[3899]!) ? 3899 : 3900
+    chunks.push(rest.slice(0, at))
+    rest = rest.slice(at)
+  }
+  chunks.push(rest)
+  const part = (index: number): Page => ({
+    ...(index === chunks.length - 1 ? page : {}),
+    text: `Part ${index + 1} of ${chunks.length}\n\n${chunks[index]}`,
+    rows: [
+      [
+        ...(index ? [button("‹ Previous part", Effect.sync(() => part(index - 1)))] : []),
+        ...(index < chunks.length - 1 ? [button("Next part ›", Effect.sync(() => part(index + 1)))] : []),
+      ],
+      ...(index === chunks.length - 1 ? page.rows : []),
+    ],
+  })
+  return part(0)
+}
 
 // Only the latest page is actionable. Buttons carry random capabilities, never
 // commands or target IDs. The registry also checks revisions at mutation time.
@@ -93,6 +121,8 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     // copy_text on the client. No copy operation ever reaches a callback.
     if (session.copy !== undefined) {
       range.copyText("Copy one-time code", session.copy ? Redacted.value(session.copy) : "Expired").row()
+    } else if (session.example) {
+      range.copyText("Copy HTTP example", session.example).row()
     }
     for (const row of session.rows) {
       for (const item of row) {
@@ -115,7 +145,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
     const member = await run(registry.member(actor))
     const role = member?.role
     if (!role) return
-    const screen: Page = await run(step.pipe(
+    const screen: Page = fit(await run(step.pipe(
       Effect.provideService(Operator, actor),
       Effect.provideService(Reader, actor),
       Effect.catchTag("GatewayError", (error) => Effect.gen(function* () {
@@ -128,7 +158,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
         } satisfies Page
       })),
       Effect.withSpan("controller.interaction", { attributes: { updateId: ctx.update.update_id } }),
-    ))
+    )))
     const latest = await run(registry.member(actor))
     if (latest?.revision !== member.revision || latest.role !== role) return
     if (screen.picker && role !== "owner") return
@@ -149,6 +179,7 @@ export const wireController = Effect.fn("controller.install")(function* (bot: Bo
       }))),
       input: screen.input,
       copy: screen.code,
+      example: screen.example,
     }
     sessions.set(actor, state)
     const options = { reply_markup: menu, link_preview_options: { is_disabled: true } }

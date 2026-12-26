@@ -2,26 +2,28 @@ import { expect, test } from "bun:test"
 import { Effect, Fiber, Layer, Logger, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { Bot } from "grammy"
-import type { ChatShared, ManagedBotCreated } from "grammy/types"
+import type { ChatShared, ManagedBotCreated, UsersShared } from "grammy/types"
 import { showHome } from "../src/pilot/menu.ts"
 import { pollController, wireController } from "../src/controller/index.ts"
+import { roleFor } from "../src/services/roles.ts"
 import {
   GatewayError, Registry, Settings, methods, type Activity, type AdminCommand, type BotRecord,
   type CredentialRecord, type HistoryQuery, type Snapshot,
 } from "../src/services/contracts.ts"
-import { actor as admin, rejects, run, secret } from "./registry.fixture.ts"
+import { actor as admin, approve, rejects, run, secret, target } from "./registry.fixture.ts"
 import { fixture as httpFixture, fixtureTokens } from "./http.fixture.ts"
 
 const robot = { id: 700, is_bot: true as const, first_name: "Controller", username: "controller_bot", can_manage_bots: true }
 const user = (id: number) => ({ id, first_name: "Test", is_bot: false })
 const chat = (id: number) => ({ type: "private" as const, id, first_name: "Test" })
 
-const settings = Layer.succeed(Settings, Settings.of({
+const configuration = Settings.of({
   admins: new Set([admin, "43"]), operators: new Set(["44"]), viewers: new Set(["45"]),
   publicOrigin: "https://gateway.example",
   controllerToken: Redacted.make("700:offline"), host: "127.0.0.1", port: 0, databasePath: ":memory:",
   hmacKey: Redacted.make("unused"), encryptionKey: Redacted.make("unused"),
-}))
+})
+const settings = Layer.succeed(Settings, configuration)
 
 function fixture() {
   const managed: BotRecord = {
@@ -38,7 +40,9 @@ function fixture() {
     policy: { methods, destinations: "inherit", chats: [], limit: 30 },
     revision: 2, expiresAt: null, lastUsed: 1000,
   }
-  const snapshot: Snapshot = { bots: [managed, relay, pending], credentials: [key], today: 7, failed: 2 }
+  const snapshot: Snapshot = {
+    bots: [managed, relay, pending], credentials: [key], today: 7, failed: 2, denied: 1, failures: 0, unknown: 1,
+  }
   const events: Activity[] = Array.from({ length: 7 }, (_, n) => ({
     requestId: `request-${n}`, botId: managed.id, credentialId: key.id, at: n, method: "sendMessage",
     outcome: n === 0 ? "unknown" : "accepted", status: n === 0 ? 504 : 200, durationMs: 3, category: null,
@@ -46,6 +50,11 @@ function fixture() {
   const changes: AdminCommand[] = []
   const filters: HistoryQuery[] = []
   const registry = Layer.succeed(Registry, Registry.of({
+    lockdown: () => Effect.succeed({ revision: 0, active: false }),
+    member: (id) => Effect.sync(() => {
+      const role = roleFor(configuration, id)
+      return role && { id, role, botIds: null, revision: 0 }
+    }),
     snapshot: () => Effect.succeed(snapshot),
     ready: () => Effect.void,
     admin: (actor, command) => Effect.gen(function* () {
@@ -81,6 +90,7 @@ interface View {
       text: string
       request_chat?: { request_id: number; chat_is_channel: boolean }
       request_managed_bot?: { request_id: number }
+      request_users?: { request_id: number; user_is_bot: boolean; max_quantity: number }
     }>>
     remove_keyboard?: boolean
   }
@@ -157,7 +167,7 @@ const harness = Effect.fn("test.controller")(function* (registry?: Registry["Ser
       },
     }))
   const service = (
-    content: { chat_shared: ChatShared } | { managed_bot_created: ManagedBotCreated },
+    content: { chat_shared: ChatShared } | { managed_bot_created: ManagedBotCreated } | { users_shared: UsersShared },
     actor = Number(admin), id?: number,
   ) => Effect.promise(() => bot.handleUpdate({
     update_id: ++update,
@@ -331,7 +341,8 @@ test("the controller can review usage, change personal subscriptions and reject 
     yield* t.choose("‹ Back")
     yield* t.choose("Last week")
     expect(t.last().text).toContain("Weekly usage · UTC")
-    yield* t.choose("‹ Back")
+    yield* t.send("/start")
+    yield* t.choose("Notifications")
     const toggle = t.lookup("Daily · Off")
     yield* t.press(toggle)
     yield* t.press(toggle)
@@ -339,7 +350,7 @@ test("the controller can review usage, change personal subscriptions and reject 
     yield* t.choose("Weekly · Off")
     yield* t.choose("Alerts · Off")
     yield* t.send("/start")
-    yield* t.choose("Reports")
+    yield* t.choose("Notifications")
     expect(t.buttons()).toContain("Daily · On")
     expect(t.buttons()).toContain("Weekly · On")
     expect(t.buttons()).toContain("Alerts · On")
@@ -791,3 +802,200 @@ test("the paired private start opens a working management keyboard without a sec
     yield* navigated.pipe(Effect.timeout("1 second"))
     expect(t.buttons()).toContain("Relay allowlist")
   }).pipe(Effect.scoped)))
+
+test("guided setup saves approval separately, resumes after cancellation and issues a restricted grant", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const registry = yield* Registry
+    for (const mode of ["managed", "relay"] as const) {
+      const t = yield* harness(registry)
+      const managed = mode === "managed"
+      const id = managed ? "1531" : "1532"
+      const token = secret(id + ":private-fixture")
+      const code = () => secret(t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text)
+      const choose = Effect.fnUntraced(function* (...labels: string[]) {
+        for (const label of labels) yield* t.choose(label)
+      })
+      yield* t.send("/start")
+      if (managed) expect(t.last().text).toContain("haven’t connected")
+      yield* choose("Add a bot", managed ? "Connect an existing bot" : "Register a relay bot")
+      yield* registry.enroll(code(), token)
+      yield* choose("Review registrations", "@test_" + id + " · pending", "Approve", "Confirm")
+      expect(t.last().text).toContain("cannot send")
+      yield* choose("Choose destinations", "Chat IDs")
+      yield* t.send("-201")
+      yield* choose("Cancel")
+      const approved = (yield* registry.snapshot()).bots.find((bot) => bot.telegramId === id)!
+      expect(approved.policy.chats).toEqual([])
+      yield* choose("Continue setup", "Chat IDs")
+      yield* t.send("-202")
+      yield* choose("Presets", "Text notifications", "Apply to draft", "Review changes", "Confirm")
+      expect(t.last().text).toContain("Step 4 of 5")
+      yield* choose(managed ? "New virtual token" : "New relay key")
+      yield* t.send(mode + " deployment")
+      yield* choose("Expiry")
+      yield* t.send("1")
+      yield* choose("Review changes")
+      expect(t.last().text).toContain("Step 5 of 5")
+      yield* choose("Why these permissions?")
+      expect(t.last().text).toContain("sendPhoto · Blocked by bot")
+      yield* choose("‹ Back", "Confirm")
+      const grant = yield* registry.claim(code())
+      const auth = managed ? { token: grant, key: null } : { token, key: grant }
+      yield* registry.authorize(auth, "sendMessage", "-202")
+      yield* rejects(registry.authorize(auth, "sendMessage", "-201"), "Forbidden")
+      yield* rejects(registry.authorize(auth, "sendPhoto", "-202"), "Forbidden")
+      yield* choose("View credentials", mode + " deployment · active", "‹ Back")
+      expect(t.last().text).toContain("bound to @test_" + id)
+      yield* TestClock.adjust("1 day")
+      yield* rejects(registry.authorize(auth, "sendMessage", "-202"))
+      expect(JSON.stringify(t.views).includes(Redacted.value(grant))).toBe(false)
+      expect(JSON.stringify(t.views).includes(Redacted.value(token))).toBe(false)
+    }
+  }))))
+
+test("relay setup handles expired codes, denied registrations and explicit token-only confirmation", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const registry = yield* Registry
+    const t = yield* harness(registry)
+    const code = () => secret(t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text)
+    const token = secret("1581:private-fixture")
+    const choose = Effect.fnUntraced(function* (...labels: string[]) {
+      for (const label of labels) yield* t.choose(label)
+    })
+    yield* t.send("/start")
+    yield* choose("Add a bot", "Register a relay bot")
+    const expired = code()
+    yield* TestClock.adjust("5 minutes")
+    yield* rejects(registry.enroll(expired, token))
+    yield* t.send("/start")
+    yield* choose("Add a bot", "Register a relay bot")
+    yield* registry.enroll(code(), token)
+    yield* choose("Review registrations", "@test_1581 · pending", "Deny", "Confirm")
+    expect((yield* registry.snapshot()).bots).toHaveLength(0)
+    yield* choose("Add bot")
+    yield* registry.enroll(code(), token)
+    yield* choose("Review registrations", "@test_1581 · pending", "Approve", "Confirm",
+      "Choose destinations", "Chat IDs")
+    yield* t.send("-300")
+    yield* choose("Review changes", "Confirm", "Allow token only")
+    expect(t.last().text).toContain("without a key")
+    yield* rejects(registry.authenticate({ token, key: null }, "getMe"))
+    yield* choose("Confirm")
+    yield* registry.authorize({ token, key: null }, "sendMessage", "-300")
+    yield* rejects(registry.authorize({ token, key: null }, "sendMessage", "-301"), "Forbidden")
+  }))))
+
+test("member selection binds one private picker, scopes the operator and invalidates a pending action on removal", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const registry = yield* Registry
+    const assigned = yield* approve("managed", secret("1601:synthetic"))
+    yield* approve("managed", secret("1602:synthetic"))
+    const t = yield* harness(registry)
+    yield* t.send("/start")
+    yield* t.choose("Members")
+    yield* t.choose("Choose user")
+    const picker = t.last()
+    const request = picker.reply_markup.keyboard![0]![0]!.request_users!
+    expect(request.user_is_bot).toBe(false)
+    expect(request.max_quantity).toBe(1)
+    const share = (request_id: number, ids: number[]) => ({ users_shared: {
+      request_id, users: ids.map((user_id) => ({ user_id })),
+    } })
+    const actor = 778
+    yield* t.service(share(-request.request_id, [actor]))
+    yield* t.service(share(request.request_id, [actor, 779]))
+    expect(t.last()).toBe(picker)
+    yield* t.service(share(request.request_id, [actor]))
+    expect(t.views.at(-2)?.reply_markup.remove_keyboard).toBe(true)
+    expect(t.last().text).toContain("Telegram ID 778")
+    yield* t.choose("Operator")
+    yield* t.choose("@test_1601")
+    yield* t.choose("Review operator")
+    expect(yield* registry.member("778")).toBeUndefined()
+    yield* t.choose("Confirm")
+    expect((yield* registry.member("778"))?.botIds).toEqual([assigned.id])
+    yield* t.send("/start", actor)
+    expect(t.last().text).toContain("Active bots · 1")
+    for (const label of ["Audit history", "Members", "Reports", "Notifications"]) {
+      expect(t.buttons()).not.toContain(label)
+    }
+    yield* t.choose("Managed bots", actor)
+    expect(t.buttons()).not.toContain("@test_1602 · active")
+    yield* t.choose("@test_1601 · active", actor)
+    yield* t.choose("Suspend", actor)
+    const stale = t.lookup("Confirm")
+    const message = t.last().message_id
+    yield* t.send("/start")
+    for (const label of ["Members", "778 · operator", "Remove", "Confirm"]) yield* t.choose(label)
+    expect(yield* registry.member("778")).toBeUndefined()
+    const count = t.views.length
+    yield* t.press(stale, actor, message)
+    yield* t.send("/start", actor)
+    expect(t.views.length).toBe(count)
+    expect((yield* registry.snapshot()).bots.find((bot) => bot.id === assigned.id)?.status).toBe("active")
+  }))))
+
+test("attention filters match UTC counts and Back keeps inventory position", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const registry = yield* Registry
+    const first = yield* approve("managed", secret("1771:synthetic"))
+    for (let i = 2; i < 8; i++) yield* approve("managed", secret("177" + i + ":synthetic"))
+    for (const outcome of ["denied", "failed", "rejected", "unknown", "accepted"] as const) {
+      yield* registry.record({
+        at: 0, botId: first.id, credentialId: null, requestId: "req-" + outcome, outcome, status: 400,
+        method: "sendMessage", durationMs: 1, category: null,
+      })
+    }
+    const t = yield* harness(registry)
+    yield* t.send("/start")
+    expect(t.last().text).toContain("Failures · 2   Denied · 1   Unknown · 1")
+    yield* t.choose("Needs attention · 4")
+    expect(t.last().text).not.toContain("req-accepted")
+    yield* t.choose("Unknown")
+    expect(t.last().text).toContain("req-unknown")
+    expect(t.last().text).not.toContain("req-denied")
+    yield* t.choose("Audit history")
+    yield* t.choose("‹ Back")
+    expect(t.last().text).toContain("req-unknown")
+    expect(t.last().text).not.toContain("req-denied")
+    yield* t.choose("‹ Back")
+    yield* t.choose("Managed bots")
+    yield* t.choose("Next ›")
+    yield* t.choose("@test_1771 · active")
+    yield* t.choose("‹ Back")
+    expect(t.buttons()).toContain("‹ Previous")
+    expect(t.buttons()).not.toContain("Next ›")
+    yield* TestClock.adjust("1 day")
+    yield* t.send("/start")
+    expect(t.buttons()).not.toContain("Needs attention · 4")
+    yield* t.choose("Settings")
+    yield* t.choose("Examples")
+    const text = t.last().reply_markup.inline_keyboard[0]![0]!.copy_text!.text
+    expect(text.includes("<TOKEN>") && text.includes("<CHAT_ID>")).toBe(true)
+    expect(text.length).toBeLessThanOrEqual(256)
+    yield* t.choose("‹ Back")
+    expect(t.last().text).toContain("Gateway settings")
+  }))))
+
+test("a relay grant requires visiting every binding before confirmation and shows individual caps", () =>
+  run(Effect.scoped(Effect.gen(function* () {
+    const registry = yield* Registry
+    const bot = yield* approve("relay", secret("1831:synthetic"))
+    yield* registry.admin(admin, {
+      op: "botPolicy", target: target(bot), policy: { ...bot.policy, methods: ["getMe"], limit: 3 },
+    })
+    yield* approve("relay", secret("1832:synthetic"))
+    const t = yield* harness(registry)
+    yield* t.send("/start")
+    yield* t.choose("Credentials")
+    yield* t.choose("New relay key")
+    yield* t.send("Shared relay")
+    for (const label of ["@test_1831", "@test_1832", "Continue", "Review changes"]) yield* t.choose(label)
+    expect(t.buttons()).not.toContain("Confirm")
+    expect(t.last().text).toContain("Limit · 3 units/min")
+    yield* t.choose("Next ›")
+    expect(t.last().text).toContain("Limit · 30 units/min")
+    expect(t.buttons()).toContain("Confirm")
+    yield* t.choose("Cancel")
+    expect((yield* registry.snapshot()).credentials).toHaveLength(0)
+  }))))

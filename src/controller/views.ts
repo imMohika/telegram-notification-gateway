@@ -1,26 +1,32 @@
 import { Clock, Effect } from "effect"
 import {
-  GatewayError, defaultMethods, Registry, Settings, type AdminCommand, type CredentialKind, type HistoryQuery, type Mode,
+  GatewayError, defaultMethods, Registry, Settings, type AdminCommand, type BotRecord, type CredentialKind, type HistoryQuery, type Mode,
 } from "../services/contracts.ts"
-import { permits, roleFor } from "../services/roles.ts"
+import { permits } from "../services/roles.ts"
 import { intakeMenu, deliveryMenu } from "./callbacks.ts"
-import { bindings, edit } from "./editor.ts"
-import { reports } from "./reports.ts"
+import { bindings, edit, sources } from "./editor.ts"
+import { examples, requestExample } from "./examples.ts"
+import { members } from "./members.ts"
+import { networks } from "./networks.ts"
+import { lockdown, rotateCredential } from "./reliability.ts"
+import { notifications, reports } from "./reports.ts"
 import { simulateRelay, simulator } from "./simulator.ts"
 import {
   back, button, confirm, createBot, describe, effectivePolicy, Operator, pageSize, pagination,
   prompt, status, target, timestamp, validLabel, type Button, type Render, type Step,
 } from "./ui.ts"
 
-const currentRole = Effect.gen(function* () {
-  const role = roleFor(yield* Settings, yield* Operator)
-  if (!role) return yield* new GatewayError({ kind: "Forbidden" })
-  return role
+const currentMember = Effect.gen(function* () {
+  const member = yield* (yield* Registry).member(yield* Operator)
+  if (!member) return yield* new GatewayError({ kind: "Forbidden" })
+  return member
 })
+const currentRole = currentMember.pipe(Effect.map((member) => member.role))
 
 export const home = Effect.fn("controller.home")(function* (): Render {
-  const role = yield* currentRole
-  const { bots, credentials, today, failed } = yield* Registry.use((registry) => registry.snapshot())
+  const { role, botIds } = yield* currentMember
+  const limited = botIds !== null
+  const { bots, credentials, today, failed, failures, denied, unknown } = yield* Registry.use((registry) => registry.snapshot())
   const now = yield* Clock.currentTimeMillis
   const active = bots.filter((bot) => bot.status === "active").length
   const keys = credentials.filter((credential) => status(credential, now) === "active").length
@@ -29,14 +35,90 @@ export const home = Effect.fn("controller.home")(function* (): Render {
     text: [
       `Notification gateway · Online\nYour role · ${role}`,
       `Active bots · ${active}\nActive credentials · ${keys}\nPending approvals · ${pending}`,
-      `Sent today · ${today}\nFailures today · ${failed}\nDaily totals use UTC.`,
+      `Sent today · ${today}\nFailures · ${failures}   Denied · ${denied}   Unknown · ${unknown}\nSince 00:00 UTC. Albums count as one send.`,
+      limited && "Showing only your assigned bots and fully covered credentials.",
+      !active && !pending && !bots.some((bot) => bot.status === "disabled") &&
+        (role === "owner" ? "You haven’t connected a bot yet. Choose how the gateway should send notifications." : "No bots in view."),
+    ].filter(Boolean).join("\n\n"),
+    rows: [
+      ...(failed ? [[button(`Needs attention · ${failed}`, activity({ outcome: "attention" }))]] : []),
+      ...(role === "owner" ? [[button("Add a bot", setup()), button("Permissions", permissions())]] : []),
+      [button("Managed bots", botList("managed")), button("Relay allowlist", botList("relay"))],
+      [button("Credentials", credentialList()), button("Activity", activity())],
+      ...(!limited ? [[button("Audit history", audits()), button("Reports", reports(home()))]] : []),
+      ...(role === "owner" ? [[button("Members", members(home())), button("Notifications", notifications(home()))]] : []),
+      [button("Refresh", home()), button("Settings", settings())],
+    ],
+  }
+})
+
+function permissions(): Step {
+  return Effect.succeed({
+    text: [
+      "Permissions",
+      "Choose the bot for shared limits or the credential for one application. Both must allow a request.",
+      "Open Permissions → Presets to review a starting point. Use Simulate on a credential or token-only relay to check current access.",
     ].join("\n\n"),
     rows: [
       [button("Managed bots", botList("managed")), button("Relay allowlist", botList("relay"))],
-      [button("Credentials", credentialList()), button("Activity", activity())],
-      [button("Audit history", audits()), button("Reports", reports(home()))],
-      [button("Settings", settings())],
+      [button("Credentials", credentialList())],
+      [back(home())],
     ],
+  })
+}
+
+function setup(): Step {
+  return Effect.succeed({
+    text: [
+      "Add a bot · Step 1 of 5\nHow will this bot be used?",
+      "Managed · The gateway holds the Telegram token. Applications receive virtual credentials.",
+      "Relay · Applications keep the approved Telegram token. A separate relay key is required by default.",
+      "Never paste a token in chat. Cancelling leaves any Telegram bot or saved registration in place.",
+    ].join("\n\n"),
+    rows: [
+      [button("Create a new Telegram bot", createBot(botList("managed")))],
+      [button("Connect an existing bot", apply({ op: "enroll", mode: "managed" }, botList("managed")))],
+      [button("Register a relay bot", apply({ op: "enroll", mode: "relay" }, botList("relay")))],
+      [button("Cancel", home())],
+    ],
+  })
+}
+
+const setupPolicy = Effect.fn("controller.setupPolicy")(function* (id: string): Render {
+  const { bots } = yield* Registry.use((registry) => registry.snapshot())
+  const bot = bots.find((item) => item.id === id && item.status === "active")
+  if (!bot || (yield* currentRole) !== "owner") return yield* home()
+  return yield* edit({
+    name: "@" + bot.username, setup: "bot", cancel: botDetail(id),
+    save: (command) => apply(command, consumerAccess(id)),
+  }, { op: "botPolicy", target: target(bot), policy: bot.policy })
+})
+
+const consumerAccess = Effect.fn("controller.consumerAccess")(function* (id: string): Render {
+  const { bots } = yield* Registry.use((registry) => registry.snapshot())
+  const bot = bots.find((item) => item.id === id && item.status === "active")
+  if (!bot || (yield* currentRole) !== "owner") return yield* home()
+  const managed = bot.mode === "managed"
+  const keyed = bot.relayAuth === "key_required"
+  const rows: Button[][] = []
+  if (managed || keyed) rows.push([button(managed ? "New virtual token" : "New relay key", issue(managed ? "virtual" : "relay", bot))])
+  if (!managed) rows.push([button(keyed ? "Allow token only" : "Require a key", confirm([
+    `Step 5 of 5 · Review @${bot.username}`, describe(bot.policy),
+    keyed ? "Anyone with this approved Telegram token can relay without a key. This removes per-application quotas, attribution and revocation."
+      : "This blocks applications using only the Telegram token. Issue a relay key for each application.",
+  ].join("\n\n"), apply({ op: "auth", target: target(bot), auth: keyed ? "token_only" : "key_required" },
+    keyed ? botDetail(id) : consumerAccess(id)), consumerAccess(id)))])
+  rows.push([back(setupPolicy(id)), button("View bot", botDetail(id))], [button("Home", home())])
+  return {
+    text: [
+      `Step 4 of 5 · Consumer access\nWho will use @${bot.username}?`,
+      "Saved bot policy\n" + describe(bot.policy),
+      bot.policy.destinations === "allowlist" && !bot.policy.chats.length && "No sends are possible. Go back to choose destinations.",
+      managed ? "Give the application a virtual token. The Telegram token stays private."
+        : keyed ? "The application needs the approved Telegram token and a relay key." : "Token-only relay is active. All callers share one identity.",
+      "Cancellation keeps the saved bot and its policy.",
+    ].filter(Boolean).join("\n\n"),
+    rows,
   }
 })
 
@@ -50,9 +132,15 @@ const settings = Effect.fn("controller.settings")(function* (): Render {
       "Default units per minute\n120 per bot\n30 per credential\n20 per chat",
       "Each item in an album uses one send unit. Owners can change limits under Permissions.",
       "Operators can suspend bots or disable credentials. Viewers have read-only access.",
-      "Administrator IDs and encryption keys live in the deployment configuration.",
+      "Deployment roles are fixed. Owners can manage other administrators under Members.",
     ].join("\n\n"),
-    rows: [[back(home())]],
+    rows: [
+      [button("Examples", Effect.succeed({
+        text: examples, example: requestExample, rows: [[back(settings())]],
+      }))],
+      ...((yield* currentRole) === "owner" ? [[button("Lockdown", lockdown("gateway", "", settings()))]] : []),
+      [back(home())],
+    ],
   }
 })
 
@@ -62,7 +150,17 @@ const apply = Effect.fn("controller.admin")(function* (command: AdminCommand, ne
   if (!permits(yield* currentRole, command.op)) return yield* new GatewayError({ kind: "Forbidden" })
   const code = yield* Registry.use((registry) => registry.admin(actor, command))
   yield* Effect.logInfo("Controller action completed").pipe(Effect.annotateLogs({ action: command.op }))
-  if (code === null) return yield* next
+  if (code === null) {
+    const saved = yield* next
+    const message: Partial<Record<AdminCommand["op"], string>> = {
+      approve: "Registration approved.", deny: "Submission discarded.", retire: "Bot retired permanently.",
+      suspend: "Bot suspended.", activate: "Bot reactivated.", botPolicy: "Bot permissions saved.",
+      auth: command.op === "auth" && command.auth === "token_only" ? "Token-only relay enabled." : "Relay key required.",
+      credentialPolicy: "Credential permissions saved.", disable: "Credential disabled.",
+      enable: "Credential enabled.", revoke: "Credential revoked permanently.",
+    }
+    return { ...saved, text: [message[command.op], saved.text].filter(Boolean).join("\n\n") }
+  }
   const { publicOrigin } = yield* Settings
   const enrollment = command.op === "enroll"
   return {
@@ -70,45 +168,57 @@ const apply = Effect.fn("controller.admin")(function* (command: AdminCommand, ne
     text: [
       enrollment ? "One-time enrollment code" : "One-time credential claim",
       `POST ${publicOrigin}/exchange/${enrollment ? "bots" : "credentials"}`,
-      "Use the code as a bearer token within 5 minutes. Keep it private.",
+      `Use the code as a bearer token within 5 minutes. Expires by ${timestamp((yield* Clock.currentTimeMillis) + 300_000)}. Keep it private.`,
       enrollment
         ? 'Send JSON {"token":"<bot token>"} over HTTPS. Return here to approve the verified bot. Never send the bot token in chat.'
         : "Send no body. The HTTPS response shows result.token once. Store it securely and never paste it in chat.",
-      command.op === "rotate" && "The old credential stays valid until the claim is redeemed. Revoke it immediately if compromised.",
+      "A used or expired code cannot be recovered. Check saved records before requesting a new code. Leaving this screen does not cancel the code.",
     ].filter(Boolean).join("\n\n"),
-    rows: [[button(enrollment ? "Review registrations" : "View credentials", next)], [button("Home", home())]],
+    rows: [
+      [button(enrollment ? "Review registrations" : "View credentials", next)],
+      ...(enrollment ? [[button("Create new code", confirm(
+        "Check registrations first. An unused code remains valid until its own deadline. Request another enrollment code?",
+        apply(command, next), next,
+      ))]] : []),
+      [button("Home", home())],
+    ],
   }
 })
 
-const botList = Effect.fn("controller.botList")(function* (mode: Mode, index = 0): Render {
+const botList = Effect.fn("controller.botList")(function* (mode: Mode, index = 0, approved?: string): Render {
   const { bots } = yield* Registry.use((registry) => registry.snapshot())
   const list = bots.filter((bot) => bot.mode === mode && bot.status !== "retired")
     .sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"))
   const start = index * pageSize
   const rows = list.slice(start, start + pageSize).map((bot) => [
-    button(`@${bot.username} · ${bot.status}`, botDetail(bot.id)),
+    button(`@${bot.username} · ${bot.status}`, botDetail(bot.id, index)),
   ])
   rows.push(...pagination(index, start + pageSize < list.length, (n) => botList(mode, n)))
   const owner = (yield* currentRole) === "owner"
+  const saved = approved && list.find((bot) => bot.id === approved && bot.status === "active")
   if (owner) {
+    if (saved) rows.unshift([button("Choose destinations", setupPolicy(saved.id))])
     const actions = [button("Add bot", apply({ op: "enroll", mode }, botList(mode)))]
     if (mode === "managed") actions.push(button("Create with Telegram", createBot(botList(mode))))
     rows.push(actions)
   }
-  rows.push([button("Refresh", botList(mode))])
+  rows.push([button("Refresh", botList(mode, index))])
   rows.push([back(home())])
   return {
     text: [
       `${mode === "managed" ? "Managed bots" : "Relay allowlist"} · ${list.length}`,
       mode === "managed" ? "Callers use virtual tokens. Real bot tokens stay encrypted."
         : "Only approved tokens can relay. New bots require a separate relay key.",
-      owner ? "Open a pending submission to verify and approve it." : "An owner must approve pending submissions.",
-    ].join("\n\n"),
+      !list.length && (owner ? "No bots here yet. Choose Add bot to start." : "No visible bots."),
+      saved && saved.policy.destinations === "allowlist" && !saved.policy.chats.length &&
+        `@${saved.username} cannot send until you choose a destination.`,
+      list.some((bot) => bot.status === "pending") && (owner ? "Open a pending submission to verify and approve it." : "An owner must approve pending submissions."),
+    ].filter(Boolean).join("\n\n"),
     rows,
   }
 })
 
-const botDetail = Effect.fn("controller.botDetail")(function* (id: string): Render {
+const botDetail = Effect.fn("controller.botDetail")(function* (id: string, page = 0): Render {
   const { bots, credentials } = yield* Registry.use((registry) => registry.snapshot())
   const bot = bots.find((entry) => entry.id === id)
   if (!bot || bot.status === "retired") return yield* home()
@@ -116,8 +226,8 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string): Rend
   const owner = role === "owner"
   const ref = target(bot)
   const title = `@${bot.username} · ${bot.mode}\nTelegram ID · ${bot.telegramId}`
-  const list = botList(bot.mode)
-  const self = botDetail(id)
+  const list = botList(bot.mode, page)
+  const self = botDetail(id, page)
   const lines = [title, `Status · ${bot.status}`]
   const rows: Button[][] = []
   const change = (text: string, question: string, command: AdminCommand, next = self) =>
@@ -131,7 +241,8 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string): Rend
     const details = `Submission · ${bot.id}\n${warning}\n\n${describe(previous?.policy ?? bot.policy)}`
     lines.push(details)
     if (owner) rows.push([
-      change("Approve", `Approve this exact submission?\n${details}`, { op: "approve", target: ref }, list),
+      change("Approve", `Approve this exact submission?\n${details}`, { op: "approve", target: ref },
+        bot.replaces ? list : botList(bot.mode, page, bot.id)),
       change("Deny", "Discard the submitted token?", { op: "deny", target: ref }, list),
     ])
   } else {
@@ -148,7 +259,12 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string): Rend
         { op: "auth", target: ref, auth: keyed ? "token_only" : "key_required" },
       )])
     }
-    rows.push([button(`Credentials · ${count}`, credentialList(id)), button("Activity", activity({ botId: id }))])
+    if (owner && bot.status === "active") {
+      const noChats = bot.policy.destinations === "allowlist" && !bot.policy.chats.length
+      if (noChats) lines.push("No destinations. Choose a destination before sending.")
+      rows.push([button("Continue setup", noChats ? setupPolicy(id) : consumerAccess(id))])
+    }
+    rows.push([button(`Credentials · ${count}`, credentialList(id, 0, self)), button("Activity", activity({ botId: id }, 0, self))])
     if (owner) rows.push([
       button("Permissions", edit({ name: "@" + bot.username, cancel: self, save: (cmd) => apply(cmd, self) },
         { op: "botPolicy", target: ref, policy: bot.policy })),
@@ -156,9 +272,10 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string): Rend
         { op: "enroll", mode: bot.mode, replace: ref }, list),
     ])
     if (owner && bot.status === "active") rows.push([button("Callbacks", intakeMenu(bot, self))])
+    if (owner) rows.push([button("Networks", networks("bot", ref, self)), button("Lockdown", lockdown("bot", bot.id, self))])
     const actions: Button[] = []
     if (bot.status === "active" && permits(role, "suspend")) {
-      actions.push(change("Suspend", "Block sends for all callers?", { op: "suspend", target: ref }))
+      actions.push(change("Suspend", "Block sends for all callers of this bot?", { op: "suspend", target: ref }))
     } else if (owner && bot.status === "disabled") {
       actions.push(change("Reactivate", `Restore access under this policy?\n\n${describe(bot.policy)}`, { op: "activate", target: ref }))
     }
@@ -169,39 +286,47 @@ const botDetail = Effect.fn("controller.botDetail")(function* (id: string): Rend
   return { text: lines.join("\n\n"), rows }
 })
 
-const credentialList = Effect.fn("controller.credentialList")(function* (botId?: string, index = 0): Render {
+const credentialList = Effect.fn("controller.credentialList")(function* (botId?: string, index = 0, origin?: Step): Render {
   const { credentials, bots } = yield* Registry.use((registry) => registry.snapshot())
   const now = yield* Clock.currentTimeMillis
   const list = botId ? credentials.filter((credential) => credential.botIds.includes(botId)) : credentials
   const start = index * pageSize
   const rows = list.slice(start, start + pageSize).map((credential) => [
-    button(`${credential.label} · ${status(credential, now)}`, credentialDetail(credential.id)),
+    button(`${credential.label} · ${status(credential, now)}`, credentialDetail(credential.id, 0, credentialList(botId, index, origin))),
   ])
-  rows.push(...pagination(index, start + pageSize < list.length, (n) => credentialList(botId, n)))
+  rows.push(...pagination(index, start + pageSize < list.length, (n) => credentialList(botId, n, origin)))
   if (!botId && (yield* currentRole) === "owner") rows.push([
     button("New virtual token", issue("virtual")), button("New relay key", issue("relay")),
   ])
   const bot = bots.find((entry) => entry.id === botId)
-  rows.push([back(bot ? botDetail(bot.id) : home())])
-  return { text: `Credentials · ${list.length}${bot ? " bound to @" + bot.username : ""}`, rows }
+  if (bot?.status === "active" && (yield* currentRole) === "owner") {
+    rows.push([button("Consumer access", consumerAccess(bot.id))])
+  }
+  rows.push([button("Refresh", credentialList(botId, index, origin)), back(origin ?? (bot ? botDetail(bot.id) : home()))])
+  const heading = `Credentials · ${list.length}${bot ? " bound to @" + bot.username : ""}`
+  return { text: list.length ? heading : heading + "\n\nNo credentials here. A consumer is an application using the gateway.", rows }
 })
 
-function issue(kind: CredentialKind): Step {
-  const cancel = credentialList()
+function issue(kind: CredentialKind, bot?: BotRecord): Step {
+  const cancel = bot ? consumerAccess(bot.id) : credentialList()
   return prompt("Send a new credential label of 1–48 letters, digits, spaces, dots, hyphens or underscores. Never send a token.",
     cancel, (label) => {
-      if (!validLabel(label)) return issue(kind)
-      return bindings({ name: label, kind, cancel, save: (cmd) => apply(cmd, cancel) }, {
-        op: "issue", kind, label, bots: [], expiresAt: null,
+      if (!validLabel(label)) return issue(kind, bot)
+      const draft: Extract<AdminCommand, { op: "issue" }> = {
+        op: "issue", kind, label, bots: bot ? [target(bot)] : [], expiresAt: null,
         policy: {
-          methods: defaultMethods,
+          methods: bot ? bot.policy.methods : defaultMethods,
           destinations: "inherit", chats: [], limit: 30,
         },
-      })
+      }
+      if (bot) return edit({
+        name: label, kind, cancel, setup: "consumer", save: (cmd) => apply(cmd, credentialList(bot.id)),
+      }, draft)
+      return bindings({ name: label, kind, cancel, save: (cmd) => apply(cmd, cancel) }, draft)
     })
 }
 
-const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id: string, index = 0): Render {
+const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id: string, index = 0, origin?: Step): Render {
   const { credentials, bots } = yield* Registry.use((registry) => registry.snapshot())
   const now = yield* Clock.currentTimeMillis
   const item = credentials.find((entry) => entry.id === id)
@@ -214,19 +339,24 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
   const summary = [
     `${name}\nReference · ${item.id}\nStatus · ${status(item, now)}`,
     `Expires · ${timestamp(item.expiresAt)}\nLast used · ${timestamp(item.lastUsed)}`,
+    item.previousUntil && item.previousUntil > now &&
+      `Overlap ends · ${timestamp(item.previousUntil)}\nPrevious version used · ${timestamp(item.previousUsed ?? null)}\nCurrent version used · ${timestamp(item.currentUsed ?? null)}`,
     bot ? `${enabled ? "Effective access" : "Inactive policy"} for @${bot.username} (${index + 1} of ${refs.length})\n${describe(effectivePolicy(bot, item.policy))}`
       : item.status === "revoked" ? "No bindings." : "No bindings. Rebind this credential to restore access.",
     bot && bot.status !== "active" && "Bot access is currently suspended.",
     bot?.mode === "relay" && bot.relayAuth === "token_only" && "This relay currently accepts bot tokens only.",
   ].filter(Boolean).join("\n\n")
-  const self = credentialDetail(id)
-  const change = (text: string, question: string, op: "disable" | "enable" | "rotate" | "revoke") =>
-    button(text, confirm(`${summary}\n\n${question}`, apply({ op, target: target(item) }, self), self))
-  const rows = pagination(index, index + 1 < refs.length, (n) => credentialDetail(id, n))
+  const self = credentialDetail(id, index, origin)
+  const change = (text: string, question: string, op: "disable" | "enable" | "revoke") =>
+    button(text, confirm(`${summary}\n\n${question}\nAffected bots · ${refs.map((ref) => "@" + ref.username).join(", ") || "None"}`,
+      apply({ op, target: target(item) }, self), self))
+  const rows = pagination(index, index + 1 < refs.length, (n) => credentialDetail(id, n, origin))
+  if (bot) rows.push([button("Why these permissions?", sources(bot, item.policy, self))])
   const role = yield* currentRole
   if (role === "operator" && item.status === "active") rows.push([change("Disable", "Pause this credential?", "disable")])
   if (role === "owner" && item.status !== "revoked") {
-    if (bot && enabled) rows.push([button("Callback delivery", deliveryMenu(bot, id, credentialDetail(id, index)))])
+    if (bot && enabled) rows.push([button("Callback delivery", deliveryMenu(bot, id, self))])
+    rows.push([button("Networks", networks("credential", target(item), self)), button("Lockdown", lockdown("credential", item.id, self))])
     rows.push([button("Permissions", edit({ name, kind: item.kind, cancel: self, save: (cmd) => apply(cmd, self) },
       { op: "credentialPolicy", target: target(item), policy: item.policy, bots: refs.map(target), expiresAt: item.expiresAt }))])
     rows.push([
@@ -235,19 +365,32 @@ const credentialDetail = Effect.fn("controller.credentialDetail")(function* (id:
       change("Revoke", "Revoke permanently? This cannot be undone.", "revoke"),
     ])
     if (status(item, now) === "active" && refs.length > 0) {
-      rows.push([change("Rotate", "Replace the credential when the recipient claims its successor?", "rotate")])
+      rows.push([button("Rotate", rotateCredential(item, self))])
     }
   }
-  rows.push([button("Simulate", simulator(item.id, self)), button("Activity", activity({ credentialId: id }))])
-  rows.push([back(credentialList())])
+  rows.push([button("Simulate", simulator(item.id, self)), button("Activity", activity({ credentialId: id }, 0, self))])
+  rows.push([back(origin ?? credentialList()), button("Home", home())])
   return { text: summary, rows }
 })
 
-const activity = Effect.fn("controller.activity")(function* (filter: Omit<HistoryQuery, "limit" | "offset"> = {}, index = 0): Render {
+const activity = Effect.fn("controller.activity")(function* (
+  filter: Omit<HistoryQuery, "limit" | "offset"> = {}, index = 0, origin?: Step,
+): Render {
   const registry = yield* Registry
   const history = yield* registry.history({ ...filter, offset: index * pageSize, limit: pageSize + 1 })
   const { bots, credentials } = yield* registry.snapshot()
-  const rows = pagination(index, history.length > pageSize, (n) => activity(filter, n))
+  const rows = pagination(index, history.length > pageSize, (n) => activity(filter, n, origin))
+  const { outcome, ...scope } = filter
+  const here = activity(filter, index, origin)
+  rows.push([
+    button("Failures", activity({ ...scope, outcome: "failures" }, 0, origin)),
+    button("Denied", activity({ ...scope, outcome: "denied" }, 0, origin)),
+    button("Unknown", activity({ ...scope, outcome: "unknown" }, 0, origin)),
+  ])
+  if (outcome) rows.push([button("All activity", activity(scope, 0, origin))])
+  if ((yield* currentMember).botIds === null) {
+    rows.push([button("Reports", reports(here)), button("Audit history", audits(0, here))])
+  }
   const lines = history.slice(0, pageSize).map((item) => {
     const bot = bots.find((entry) => entry.id === item.botId)
     const key = credentials.find((entry) => entry.id === item.credentialId)
@@ -258,16 +401,21 @@ const activity = Effect.fn("controller.activity")(function* (filter: Omit<Histor
       item.requestId,
     ].join("\n")
   })
-  rows.push([back(filter.botId ? botDetail(filter.botId)
-    : filter.credentialId ? credentialDetail(filter.credentialId) : home())])
-  return { text: ["Recent activity", ...(lines.length ? lines : ["No requests yet."])].join("\n\n"), rows }
+  rows.push([button("Refresh", here), back(origin ?? home())])
+  return { text: [
+    outcome ? `Today · UTC · ${outcome === "attention" ? "Needs attention" : outcome}` : "Recent activity",
+    ...lines,
+    !lines.length && "No requests yet.",
+    history.slice(0, pageSize).some((item) => item.outcome === "unknown") &&
+      "Telegram did not confirm delivery. Check the destination before sending again.",
+  ].filter(Boolean).join("\n\n"), rows }
 })
 
-const audits = Effect.fn("controller.audits")(function* (index = 0): Render {
+const audits = Effect.fn("controller.audits")(function* (index = 0, origin?: Step): Render {
   const entries = yield* Registry.use((registry) => registry.audits(index * pageSize, pageSize + 1))
   const lines = entries.slice(0, pageSize).map((entry) =>
     `${timestamp(entry.at)} · ${entry.action}\nAdministrator ${entry.actor} · ${entry.target}`)
-  const rows = pagination(index, entries.length > pageSize, audits)
-  rows.push([back(home())])
+  const rows = pagination(index, entries.length > pageSize, (n) => audits(n, origin))
+  rows.push([back(origin ?? home())])
   return { text: ["Audit history", ...(lines.length ? lines : ["No actions yet."])].join("\n\n"), rows }
 })
