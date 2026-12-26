@@ -61,7 +61,9 @@ export const credentialOperations = (db: Records, vault: Vault["Service"], excha
     const grant = intent.op === "issue" ? intent : current
     if (!grant) return yield* invalid()
     const bots = yield* targets(grant.kind, intent.bots, grant.expiresAt)
-    const secret = vault.generate(grant.kind, bots[0]?.telegramId)
+    const secret = grant.kind === "virtual"
+      ? vault.generate("virtual", bots[0]!.telegramId)
+      : vault.generate("relay")
     const fingerprint = vault.fingerprint(grant.kind === "virtual" ? "token" : "relay", secret)
     const now = yield* Clock.currentTimeMillis
     if (intent.op === "issue") {

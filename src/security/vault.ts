@@ -53,9 +53,8 @@ export const VaultLive = Layer.effect(Vault, Effect.gen(function* () {
     controllerId: Redacted.value(settings.controllerToken).split(":")[0]!,
     fingerprint: (purpose, secret) => createHmac("sha256", mac)
       .update("gateway:v1:" + purpose + "\0").update(Redacted.value(secret)).digest("hex"),
-    generate: (kind, telegramId) => {
+    generate: (...[kind, telegramId]) => {
       if (kind === "virtual") {
-        if (!telegramId) throw new Error("Virtual credentials require a bot identity")
         return Redacted.make(telegramId + ":" + randomBytes(26).toString("base64url"))
       }
       return Redacted.make((kind === "relay" ? "rk_" : "ex_") + randomBytes(32).toString("base64url"))

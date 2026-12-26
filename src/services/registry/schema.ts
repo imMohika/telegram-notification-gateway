@@ -1,6 +1,5 @@
 import { Effect, Schema } from "effect"
-import { GatewayError, Method, failures, methods } from "../contracts.ts"
-import type { Policy } from "../contracts.ts"
+import { CredentialLabel, GatewayError, Method, Policy, failures, methods } from "../contracts.ts"
 import type { SqlError } from "effect/sql/SqlError"
 
 export const invalid = () => new GatewayError({ kind: "BadRequest" })
@@ -13,23 +12,7 @@ export const protect = <A>(effect: Effect.Effect<A, GatewayError | SqlError | Sc
   )
 
 const Positive = Schema.Int.check(Schema.isGreaterThan(0))
-const Label = Schema.String.check(
-  Schema.isBetweenLength(1, 48),
-  Schema.isTrimmed(),
-  Schema.isPattern(/^[\p{L}\p{N} ._-]+$/u),
-  Schema.makeFilter((label) => !/(?:rk_|ex_)[A-Za-z0-9_-]{43}/.test(label)),
-)
-const ChatId = Schema.String.check(
-  Schema.isPattern(/^-?[1-9]\d*$/),
-  Schema.makeFilter((value) => Number.isSafeInteger(Number(value))),
-)
-const PolicySchema = Schema.Struct({
-  methods: Schema.Array(Method).check(Schema.isUnique()),
-  destinations: Schema.Literals(["any", "allowlist", "inherit"]),
-  chats: Schema.Array(ChatId).check(Schema.isUnique(), Schema.isMaxLength(100)),
-  limit: Positive.check(Schema.isLessThanOrEqualTo(100_000)),
-})
-export const PolicyJson = Schema.fromJsonString(PolicySchema)
+export const PolicyJson = Schema.fromJsonString(Policy)
 export const initialPolicy: Policy = {
   methods: methods.filter((method) => method !== "editMessageText"),
   destinations: "allowlist",
@@ -46,7 +29,7 @@ const Targets = Schema.Array(Target).check(
   Schema.isBetweenLength(1, 50),
   Schema.makeFilter((targets) => new Set(targets.map((target) => target.id)).size === targets.length),
 )
-const Grant = { bots: Targets, policy: PolicySchema, expiresAt: Schema.NullOr(Positive) }
+const Grant = { bots: Targets, policy: Policy, expiresAt: Schema.NullOr(Positive) }
 const Enroll = Schema.Struct({
   op: Schema.Literal("enroll"),
   mode: Mode,
@@ -54,7 +37,7 @@ const Enroll = Schema.Struct({
 })
 const Issue = Schema.Struct({
   op: Schema.Literal("issue"),
-  label: Label,
+  label: CredentialLabel,
   kind: Kind,
   ...Grant,
 })
@@ -75,7 +58,7 @@ export const AdminRequest = Schema.Struct({
       target: Target,
     }),
     Schema.Struct({ op: Schema.Literal("auth"), target: Target, auth: RelayAuth }),
-    Schema.Struct({ op: Schema.Literal("botPolicy"), target: Target, policy: PolicySchema }),
+    Schema.Struct({ op: Schema.Literal("botPolicy"), target: Target, policy: Policy }),
     Schema.Struct({ op: Schema.Literal("credentialPolicy"), target: Target, ...Grant }),
   ]),
 })

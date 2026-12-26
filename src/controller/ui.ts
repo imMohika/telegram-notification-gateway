@@ -1,4 +1,5 @@
 import { Context, DateTime, Effect, Schema } from "effect"
+import { ChatIds, CredentialLabel, Rate } from "../services/contracts.ts"
 import type {
   BotRecord, CredentialRecord, GatewayError, Policy, Registry, Secret, Settings, Target,
 } from "../services/contracts.ts"
@@ -49,20 +50,11 @@ export const prompt = (
   input: (value: string) => Step,
 ): Step => Effect.succeed({ text, rows: [[button("Cancel", cancel)]], input })
 
-export const validLabel = Schema.is(Schema.String.check(
-  Schema.isMaxLength(48), Schema.isPattern(/^[\p{L}\p{N}._ -]+$/u),
-  Schema.makeFilter((value) => !/(?:rk_|ex_)[A-Za-z0-9_-]{43}/.test(value)),
-))
-
-export const validRate = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })))
+export const validLabel = Schema.is(CredentialLabel)
+export const validRate = Schema.is(Rate)
 export const validDays = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 })))
 export const validNumber = Schema.is(Schema.String.check(Schema.isPattern(/^[1-9]\d*$/)))
-export const validChats = Schema.is(Schema.Array(
-  Schema.String.check(
-    Schema.isPattern(/^-?[1-9]\d*$/),
-    Schema.makeFilter((value) => Number.isSafeInteger(Number(value))),
-  ),
-).check(Schema.isUnique(), Schema.isMaxLength(100)))
+export const validChats = Schema.is(ChatIds)
 
 export function describe(policy: Policy) {
   const chats = policy.destinations === "inherit" ? "Inherit bot destinations"

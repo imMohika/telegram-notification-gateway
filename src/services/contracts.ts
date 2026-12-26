@@ -34,7 +34,7 @@ export class Settings extends Context.Service<Settings, {
 export class Vault extends Context.Service<Vault, {
   controllerId: string
   fingerprint: (purpose: "token" | "relay" | "code", value: Secret) => string
-  generate: (kind: "relay" | "virtual" | "code", telegramId?: string) => Secret
+  generate: (...args: ["code" | "relay"] | ["virtual", telegramId: string]) => Secret
   encrypt: (id: string, value: Secret) => Result<string>
   decrypt: (id: string, ciphertext: string) => Result<Secret>
 }>()("gateway/Vault") {}
@@ -63,11 +63,22 @@ export interface Access {
   credentialLimit: number | null
 }
 
+export const CredentialLabel = Schema.String.check(
+  Schema.isBetweenLength(1, 48),
+  Schema.isTrimmed(),
+  Schema.isPattern(/^[\p{L}\p{N} ._-]+$/u),
+  Schema.makeFilter((value) => !/(?:rk_|ex_)[A-Za-z0-9_-]{43}/.test(value)),
+)
+export const ChatIds = Schema.Array(Schema.String.check(
+  Schema.isPattern(/^-?[1-9]\d*$/),
+  Schema.makeFilter((value) => Number.isSafeInteger(Number(value))),
+)).check(Schema.isUnique(), Schema.isMaxLength(100))
+export const Rate = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))
 export const Policy = Schema.Struct({
-  methods: Schema.Array(Method),
+  methods: Schema.Array(Method).check(Schema.isUnique()),
   destinations: Schema.Literals(["any", "allowlist", "inherit"]),
-  chats: Schema.Array(Schema.String),
-  limit: Schema.Number,
+  chats: ChatIds,
+  limit: Rate,
 })
 export type Policy = typeof Policy.Type
 export type Mode = "relay" | "managed"
