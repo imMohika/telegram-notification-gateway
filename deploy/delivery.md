@@ -87,14 +87,31 @@ try {
     if (db.query("PRAGMA integrity_check").get().integrity_check !== "ok") throw Error("Invalid snapshot")
     const { version } = db.query("SELECT MAX(migration_id) AS version FROM effect_sql_migrations").get()
     const table = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deliveries'").get()
-    if (version === 2 && !table) return 0
-    if (![3, 4, 5, 6].includes(version) || !table) throw Error("Unexpected delivery schema")
+    if (![2, 3, 4, 5, 6, 7, 8, 9].includes(version) || Boolean(table) !== (version >= 3)) {
+      throw Error("Unexpected delivery schema")
+    }
+    db.run("DELETE FROM exchanges")
+    db.run("DELETE FROM candidates")
+    db.run("UPDATE bots SET status = 'disabled', revision = revision + 1 WHERE status = 'active'")
+    db.run("UPDATE credentials SET status = 'disabled', revision = revision + 1 WHERE status = 'active'")
+    if (version === 2) return 0
+    if (version >= 4) db.run("DELETE FROM subscriptions")
     if (version >= 5) db.run("DELETE FROM telegram_intake_codes")
-    if (version === 6) {
+    if (version >= 6) {
       db.run("DELETE FROM callback_codes")
       db.run("DELETE FROM callback_channels")
       db.run("UPDATE telegram_intake SET state = 'pending', revision = revision + 1 WHERE state = 'active'")
     }
+    if (version >= 7) {
+      db.run("DELETE FROM diagnostic_codes")
+      db.run("UPDATE members SET status = 'suspended', revision = revision + 1 WHERE status = 'active'")
+    }
+    if (version >= 9) {
+      db.run("UPDATE credentials SET previousFingerprint = NULL, previousUntil = NULL, previousUsed = NULL")
+      db.run(`INSERT INTO lockdowns(scope,target,revision,active) VALUES ('gateway','',1,1)
+        ON CONFLICT(scope,target) DO UPDATE SET active = 1, revision = revision + 1`)
+    }
+    db.run("INSERT INTO audit(at, actor, action, target) VALUES (unixepoch() * 1000, 'system', 'restore', 'gateway')")
     return db.query(`UPDATE deliveries SET state = 'unknown', status = NULL, ciphertext = NULL, reserved = 0
       WHERE state IN ('queued', 'sending')`).run().changes
   })
@@ -107,6 +124,8 @@ BUN
 ```
 
 Do not start the restored deployment if the command fails. A zero count is normal for an empty queue or a snapshot from before the queue existed. Review all uncertain sends manually before issuing new keys. Reconcile [Telegram intake](./intake.md#remove-rotate-or-recover-a-webhook) and configure new callback destinations before sending buttons. A restore never extends the original deduplication window. The snapshot has no record of requests first seen after the backup. Disable client retries and reconcile those requests against their destinations before reopening access.
+
+The script discards pending candidates, outstanding exchanges and subscriptions. It suspends active SQLite members and disables all active bots and credentials for individual review. Verify current environment roles, including the recovery owner, before starting the private controller. Version 9 snapshots also retire overlapping old secrets and enter gateway lockdown. Reconcile post-snapshot revocations, permissions, credentials, networks, members and subscriptions with independent records before lifting lockdown and reopening the proxy.
 
 ## Schedule and cancel
 

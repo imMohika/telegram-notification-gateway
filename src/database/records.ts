@@ -109,7 +109,7 @@ export const records = Effect.gen(function* () {
 
 export type Records = Effect.Success<typeof records>
 export const Audits = Schema.Array(Schema.Struct({
-  actor: Actor,
+  actor: Schema.Union([Actor, Schema.Literal("system")]),
   action: Schema.String,
   target: Schema.String,
   at: Schema.Int,
